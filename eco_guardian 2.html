@@ -1,0 +1,1593 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>生態守護者：微光之森 - 生態安全策略遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #0f291e 0%, #1a4332 50%, #0d2219 100%);
+            color: #f0fdf4;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 自訂遊戲按鈕特效 */
+        .game-btn {
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4), 0 6px 12px rgba(0, 0, 0, 0.3);
+        }
+        .game-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.4), 0 8px 16px rgba(0, 0, 0, 0.4);
+        }
+        .game-btn:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4), 0 3px 6px rgba(0, 0, 0, 0.3);
+        }
+        .game-btn.active-tool {
+            ring: 4px solid #fde047;
+            transform: translateY(-3px) scale(1.03);
+            box-shadow: 0 0 15px rgba(253, 224, 71, 0.6), 0 6px 0 rgba(0, 0, 0, 0.4);
+        }
+
+        /* 畫布容器與動畫 */
+        #canvas-container {
+            position: relative;
+            box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.5);
+            border: 3px solid #2d6a4f;
+            background: #1b4332;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+
+        /* 浮動文字動畫 */
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-35px) scale(1.1); }
+        }
+        .floating-text {
+            position: absolute;
+            pointer-events: none;
+            font-weight: 900;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            animation: floatUp 1s ease-out forwards;
+            z-index: 20;
+        }
+
+        /* 警報閃爍 */
+        @keyframes pulseAlert {
+            0%, 100% { background-color: rgba(220, 38, 38, 0.2); }
+            50% { background-color: rgba(220, 38, 38, 0.5); }
+        }
+        .crisis-alert {
+            animation: pulseAlert 1.5s infinite;
+        }
+
+        /* 畫面震動特效 (打擊感) */
+        @keyframes screenShake {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(-4px, 3px); }
+            50% { transform: translate(4px, -3px); }
+            75% { transform: translate(-3px, -2px); }
+        }
+        .shake {
+            animation: screenShake 0.25s ease-in-out;
+        }
+
+        /* Combo 彈跳特效 */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.15); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .combo-badge {
+            animation: popIn 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- 頂部狀態儀表板 -->
+    <header class="w-full max-w-4xl bg-emerald-950/90 backdrop-blur-md border border-emerald-700/60 rounded-2xl p-3 sm:p-4 shadow-xl mb-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+                <span class="text-2xl sm:text-3xl">🌿</span>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-black tracking-wider text-emerald-300">生態守護者：微光之森</h1>
+                    <p class="text-xs text-emerald-400/80 hidden sm:block">維護生物多樣性，防範外來種與污染威脅</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- 製作人署名標籤 -->
+                <div class="bg-emerald-900/80 border border-emerald-500/50 text-emerald-300 text-xs sm:text-sm font-bold py-1.5 px-3 rounded-xl shadow-sm">
+                    ✨ 李嘉涵製作
+                </div>
+                <!-- 天氣與氣候狀態指示器 -->
+                <div id="weather-badge" class="bg-emerald-900/90 border border-emerald-600/60 text-emerald-200 text-xs sm:text-sm font-bold py-1.5 px-3 rounded-xl flex items-center gap-1.5 shadow-inner">
+                    <span id="weather-icon">🌤️</span>
+                    <span id="weather-text">微風晴朗</span>
+                </div>
+                <button id="btn-encyclopedia" class="game-btn bg-teal-700 hover:bg-teal-600 text-white text-xs sm:text-sm font-bold py-2 px-3 rounded-xl flex items-center gap-1">
+                    <span>📖</span> <span class="hidden sm:inline">生態圖鑑</span>
+                </button>
+                <button id="btn-pause" class="game-btn bg-amber-600 hover:bg-amber-500 text-white text-xs sm:text-sm font-bold py-2 px-3 rounded-xl flex items-center gap-1">
+                    <span>⏸️</span> <span id="pause-text">暫停</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 數值指標條 -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 text-sm">
+            <!-- 生態健康度 -->
+            <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-800">
+                <div class="flex justify-between text-xs font-bold mb-1">
+                    <span class="text-emerald-200">💚 生態健康度</span>
+                    <span id="stat-health" class="text-emerald-300">100%</span>
+                </div>
+                <div class="w-full bg-gray-800 rounded-full h-2.5 overflow-hidden">
+                    <div id="bar-health" class="bg-gradient-to-r from-red-500 via-yellow-400 to-emerald-400 h-2.5 rounded-full transition-all duration-300" style="width: 100%"></div>
+                </div>
+            </div>
+
+            <!-- 生態能量 (資源) -->
+            <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-800 flex items-center justify-between">
+                <div>
+                    <div class="text-xs text-amber-200 font-bold">⚡ 生態能量</div>
+                    <div id="stat-energy" class="text-lg sm:text-xl font-black text-amber-400">150</div>
+                </div>
+                <span class="text-2xl opacity-80">☀️</span>
+            </div>
+
+            <!-- 生物多樣性 (分數/動物數量) -->
+            <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-800 flex items-center justify-between">
+                <div>
+                    <div class="text-xs text-sky-200 font-bold">🦋 棲息物種</div>
+                    <div id="stat-wildlife" class="text-lg sm:text-xl font-black text-sky-300">0 種</div>
+                </div>
+                <span class="text-2xl opacity-80">🦌</span>
+            </div>
+
+            <!-- 守護天數 / 積分 -->
+            <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-800 flex items-center justify-between">
+                <div>
+                    <div class="text-xs text-purple-200 font-bold">📅 守護天數</div>
+                    <div class="flex items-baseline gap-2">
+                        <span id="stat-day" class="text-lg sm:text-xl font-black text-purple-300">第 1 天</span>
+                        <span id="stat-score" class="text-xs text-emerald-400 font-bold">(0分)</span>
+                    </div>
+                </div>
+                <span class="text-2xl opacity-80">🛡️</span>
+            </div>
+        </div>
+
+        <!-- 動態生態警報橫幅 -->
+        <div id="event-banner" class="mt-2 py-1.5 px-3 rounded-lg bg-emerald-900/80 border border-emerald-700/50 text-xs sm:text-sm text-center font-medium text-emerald-100 flex items-center justify-center gap-2 transition-colors">
+            <span id="event-icon">🌱</span>
+            <span id="event-text">森林目前風和日麗，種植原生樹木來吸引野生動物吧！</span>
+        </div>
+    </header>
+
+    <!-- 主遊戲畫布區 -->
+    <main class="w-full max-w-4xl flex-grow flex flex-col items-center justify-center my-1">
+        <div id="canvas-container" class="w-full h-[52vh] sm:h-[58vh] min-h-[340px] max-h-[600px] rounded-2xl overflow-hidden">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- 連擊 Combo 顯示器 -->
+            <div id="combo-container" class="hidden absolute top-3 right-3 bg-gradient-to-r from-amber-500 to-orange-600 text-white px-3.5 py-1.5 rounded-2xl shadow-lg border-2 border-yellow-300 z-20 pointer-events-none">
+                <div class="text-xs font-bold uppercase tracking-wider text-yellow-100">守護連擊</div>
+                <div id="combo-text" class="text-xl sm:text-2xl font-black italic leading-none">2x COMBO!</div>
+            </div>
+
+            <!-- Boss 血條顯示器 -->
+            <div id="boss-bar-container" class="hidden absolute top-3 left-1/2 -translate-x-1/2 w-64 sm:w-80 bg-gray-950/90 border-2 border-red-500 rounded-xl p-2 shadow-2xl z-20 pointer-events-none">
+                <div class="flex justify-between items-center text-xs font-black text-red-300 mb-1">
+                    <span id="boss-name">⚠️ 超級薇甘菊母株</span>
+                    <span id="boss-hp-text">500 / 500</span>
+                </div>
+                <div class="w-full bg-gray-800 rounded-full h-2.5 overflow-hidden">
+                    <div id="boss-hp-bar" class="bg-gradient-to-r from-red-600 to-orange-500 h-2.5 transition-all duration-150" style="width: 100%"></div>
+                </div>
+            </div>
+            
+            <!-- 開始畫面覆蓋層 -->
+            <div id="start-overlay" class="absolute inset-0 bg-emerald-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-30">
+                <div class="text-5xl sm:text-6xl mb-4 animate-bounce">🌍🌿🦉</div>
+                <h2 class="text-2xl sm:text-4xl font-black text-emerald-300 mb-3">守護微光之森的生態安全</h2>
+                <p class="text-sm sm:text-base text-emerald-100/90 max-w-lg mb-6 leading-relaxed">
+                    生態系統正面臨多重威脅：<span class="text-red-400 font-bold">外來入侵種</span>會瘋狂蔓延並絞殺原生植物，<span class="text-purple-400 font-bold">非法傾倒的化學廢料</span>會毒化土壤與水源。<br><br>
+                    運用你的生態工具，在森林崩潰前建立堅固的生物多樣性防線！
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left text-xs bg-emerald-900/70 p-4 rounded-xl border border-emerald-700 mb-6 max-w-xl w-full">
+                    <div class="flex items-start gap-2">
+                        <span class="text-xl">🌲</span>
+                        <div><strong class="text-emerald-300">復育原生林：</strong>產生能量並吸引珍稀野生動物回歸。</div>
+                    </div>
+                    <div class="flex items-start gap-2">
+                        <span class="text-xl">✂️</span>
+                        <div><strong class="text-amber-300">清除入侵種：</strong>點擊移除薇甘菊與福壽螺，防止擴散。</div>
+                    </div>
+                    <div class="flex items-start gap-2">
+                        <span class="text-xl">💧</span>
+                        <div><strong class="text-sky-300">淨化與巡護：</strong>清理有毒廢料並驅趕盜獵者無人機。</div>
+                    </div>
+                </div>
+                <button id="btn-start" class="game-btn bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-emerald-950 font-black text-lg sm:text-xl py-3 px-10 rounded-2xl">
+                    開始守護任務
+                </button>
+            </div>
+
+            <!-- 遊戲結束覆蓋層 -->
+            <div id="gameover-overlay" class="hidden absolute inset-0 bg-gray-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-30">
+                <div id="go-icon" class="text-6xl mb-3">🥀</div>
+                <h2 id="go-title" class="text-2xl sm:text-4xl font-black text-red-400 mb-2">生態系統已崩潰</h2>
+                <p id="go-reason" class="text-sm sm:text-base text-gray-300 max-w-md mb-5">外來入侵種與環境污染徹底摧毀了森林的生物多樣性。</p>
+                
+                <div class="bg-gray-900 border border-gray-700 rounded-2xl p-4 mb-6 w-full max-w-sm">
+                    <div class="flex justify-between py-1.5 border-b border-gray-800">
+                        <span class="text-gray-400">守護總天數</span>
+                        <span id="go-days" class="font-bold text-white">0 天</span>
+                    </div>
+                    <div class="flex justify-between py-1.5 border-b border-gray-800">
+                        <span class="text-gray-400">最高物種多樣性</span>
+                        <span id="go-species" class="font-bold text-sky-400">0 種</span>
+                    </div>
+                    <div class="flex justify-between py-1.5">
+                        <span class="text-gray-400">最終生態評分</span>
+                        <span id="go-score" class="font-black text-amber-400 text-lg">0 分</span>
+                    </div>
+                </div>
+
+                <button id="btn-restart" class="game-btn bg-gradient-to-r from-emerald-500 to-teal-500 text-emerald-950 font-black text-lg py-3 px-8 rounded-2xl">
+                    再次挑戰守護
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- 底部操作工具列 (置於畫布外部) -->
+    <footer class="w-full max-w-4xl bg-emerald-950/90 backdrop-blur-md border border-emerald-700/60 rounded-2xl p-2.5 sm:p-3 shadow-xl mt-2">
+        <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+            <!-- 工具 1: 生態巡護 (點擊清除威脅/收集能量) -->
+            <button data-tool="patrol" class="tool-btn active-tool game-btn flex-1 min-w-[72px] max-w-[130px] bg-gradient-to-b from-amber-500 to-amber-700 text-white rounded-xl p-2 flex flex-col items-center justify-center border border-amber-400/50">
+                <span class="text-xl sm:text-2xl mb-0.5">🔍</span>
+                <span class="text-xs font-black">巡護清除</span>
+                <span class="text-[10px] bg-black/30 px-1.5 rounded text-amber-200 mt-0.5">免費 / 獲能</span>
+            </button>
+
+            <!-- 工具 2: 種植原生樹 -->
+            <button data-tool="plant_tree" class="tool-btn game-btn flex-1 min-w-[72px] max-w-[130px] bg-gradient-to-b from-emerald-600 to-emerald-800 text-white rounded-xl p-2 flex flex-col items-center justify-center border border-emerald-400/50">
+                <span class="text-xl sm:text-2xl mb-0.5">🌳</span>
+                <span class="text-xs font-black">種植原生樹</span>
+                <span class="text-[10px] bg-black/30 px-1.5 rounded text-emerald-200 mt-0.5">⚡ 30 能量</span>
+            </button>
+
+            <!-- 工具 3: 濕地蘆葦 (淨化水質、防範水生入侵種) -->
+            <button data-tool="plant_reed" class="tool-btn game-btn flex-1 min-w-[72px] max-w-[130px] bg-gradient-to-b from-teal-600 to-teal-800 text-white rounded-xl p-2 flex flex-col items-center justify-center border border-teal-400/50">
+                <span class="text-xl sm:text-2xl mb-0.5">🌾</span>
+                <span class="text-xs font-black">濕地淨化草</span>
+                <span class="text-[10px] bg-black/30 px-1.5 rounded text-teal-200 mt-0.5">⚡ 45 能量</span>
+            </button>
+
+            <!-- 工具 4: 生物防治 (釋放天敵昆蟲/鳥類自動對抗入侵種) -->
+            <button data-tool="bio_control" class="tool-btn game-btn flex-1 min-w-[72px] max-w-[130px] bg-gradient-to-b from-sky-600 to-sky-800 text-white rounded-xl p-2 flex flex-col items-center justify-center border border-sky-400/50">
+                <span class="text-xl sm:text-2xl mb-0.5">🐞</span>
+                <span class="text-xs font-black">天敵生物防治</span>
+                <span class="text-[10px] bg-black/30 px-1.5 rounded text-sky-200 mt-0.5">⚡ 70 能量</span>
+            </button>
+
+            <!-- 工具 5: 生態修復脈衝 (全圖淨化與回復) -->
+            <button data-tool="eco_pulse" class="tool-btn game-btn flex-1 min-w-[72px] max-w-[130px] bg-gradient-to-b from-purple-600 to-purple-800 text-white rounded-xl p-2 flex flex-col items-center justify-center border border-purple-400/50">
+                <span class="text-xl sm:text-2xl mb-0.5">✨</span>
+                <span class="text-xs font-black">全境生態復育</span>
+                <span class="text-[10px] bg-black/30 px-1.5 rounded text-purple-200 mt-0.5">⚡ 120 能量</span>
+            </button>
+        </div>
+        <div id="tool-desc" class="text-center text-xs text-emerald-300/90 mt-2 font-medium">
+            當前工具：【巡護清除】點擊地圖上的外來入侵種、垃圾污染或陽光能量球！
+        </div>
+    </footer>
+
+    <!-- 生態安全知識圖鑑視窗 (Modal) -->
+    <div id="encyclopedia-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-emerald-950 border-2 border-emerald-600 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 bg-emerald-900 flex justify-between items-center border-b border-emerald-700">
+                <h3 class="text-lg sm:text-xl font-black text-emerald-200 flex items-center gap-2">
+                    <span>📖</span> <span>生態安全與生物多樣性圖鑑</span>
+                </h3>
+                <button id="btn-close-modal" class="text-emerald-300 hover:text-white text-2xl font-bold px-2">&times;</button>
+            </div>
+            <div class="p-4 sm:p-6 overflow-y-auto space-y-4 text-sm text-emerald-100">
+                <div class="bg-emerald-900/50 p-3.5 rounded-xl border border-emerald-700/60">
+                    <h4 class="font-bold text-amber-300 text-base mb-1">🛡️ 什麼是「生態安全」？</h4>
+                    <p class="text-emerald-100/90 leading-relaxed">
+                        生態安全是指生態系統保持完整、健康與自我調節的能力，不受到外來物種入侵、環境污染、棲地破碎化及氣候極端事件的破壞，從而保障人類與自然和諧共生。
+                    </p>
+                </div>
+
+                <h4 class="font-bold text-red-400 text-base pt-1">⚠️ 遊戲中的生態威脅（點擊清除！）</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="bg-red-950/40 p-3 rounded-xl border border-red-800/60">
+                        <div class="font-bold text-red-300 mb-1">🌿 薇甘菊 (外來入侵植物)</div>
+                        <p class="text-xs text-gray-300">被稱為「植物殺手」，生長極快，會攀附並覆蓋原生樹木，阻斷陽光導致森林窒息死亡。需及早連根拔除！</p>
+                    </div>
+                    <div class="bg-red-950/40 p-3 rounded-xl border border-red-800/60">
+                        <div class="font-bold text-orange-300 mb-1">🐌 福壽螺 (水生入侵種)</div>
+                        <p class="text-xs text-gray-300">繁殖力驚人，會啃食濕地水生植物幼苗，破壞水域生態平衡。種植濕地淨化草可減緩其危害。</p>
+                    </div>
+                    <div class="bg-purple-950/40 p-3 rounded-xl border border-purple-800/60">
+                        <div class="font-bold text-purple-300 mb-1">🛢️ 工業化學廢桶 (環境污染)</div>
+                        <p class="text-xs text-gray-300">滲漏的有毒物質會持續毒化周圍土壤與河流，導致野生動物逃離並大幅降低生態健康度。</p>
+                    </div>
+                    <div class="bg-gray-900/60 p-3 rounded-xl border border-gray-700">
+                        <div class="font-bold text-gray-200 mb-1">🚁 非法盜獵無人機</div>
+                        <p class="text-xs text-gray-300">鎖定珍稀野生動物進行干擾與捕捉，必須立即點擊攔截驅離！</p>
+                    </div>
+                </div>
+
+                <h4 class="font-bold text-emerald-300 text-base pt-1">🌱 生態復育與守護策略</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="bg-emerald-900/40 p-3 rounded-xl border border-emerald-700/60">
+                        <div class="font-bold text-emerald-300 mb-1">🌳 原生樹種 & 🌾 濕地淨化草</div>
+                        <p class="text-xs text-gray-300">建構完整的森林與濕地棲地，不僅能穩定產出「生態能量」，當棲地充足時，梅花鹿、貓頭鷹、翠鳥等珍稀動物便會自然回歸。</p>
+                    </div>
+                    <div class="bg-sky-900/40 p-3 rounded-xl border border-sky-700/60">
+                        <div class="font-bold text-sky-300 mb-1">🐞 天敵生物防治</div>
+                        <p class="text-xs text-gray-300">利用自然界食物鏈相剋原理，釋放瓢蟲與益鳥巡邏，自動搜尋並抑制外來入侵種，減少人工干預。</p>
+                    </div>
+                </div>
+            </div>
+            <div class="p-3 bg-emerald-900/80 border-t border-emerald-700 text-right">
+                <button id="btn-confirm-modal" class="game-btn bg-emerald-500 text-emerald-950 font-bold py-2 px-6 rounded-xl text-sm">了解，繼續守護！</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 生態守護者：微光之森 (Eco-Guardian)
+         * 核心遊戲引擎與生態模擬邏輯
+         */
+        (function() {
+            // 獲取 DOM 元素
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const container = document.getElementById('canvas-container');
+
+            // UI 指標元素
+            const statHealth = document.getElementById('stat-health');
+            const barHealth = document.getElementById('bar-health');
+            const statEnergy = document.getElementById('stat-energy');
+            const statWildlife = document.getElementById('stat-wildlife');
+            const statDay = document.getElementById('stat-day');
+            const statScore = document.getElementById('stat-score');
+            const eventBanner = document.getElementById('event-banner');
+            const eventIcon = document.getElementById('event-icon');
+            const eventText = document.getElementById('event-text');
+            const toolDesc = document.getElementById('tool-desc');
+
+            // 覆蓋層與按鈕
+            const startOverlay = document.getElementById('start-overlay');
+            const gameoverOverlay = document.getElementById('gameover-overlay');
+            const encyclopediaModal = document.getElementById('encyclopedia-modal');
+            const btnStart = document.getElementById('btn-start');
+            const btnRestart = document.getElementById('btn-restart');
+            const btnPause = document.getElementById('btn-pause');
+            const pauseText = document.getElementById('pause-text');
+            const btnEncyclopedia = document.getElementById('btn-encyclopedia');
+            const btnCloseModal = document.getElementById('btn-close-modal');
+            const btnConfirmModal = document.getElementById('btn-confirm-modal');
+            const toolButtons = document.querySelectorAll('.tool-btn');
+
+            // 新增趣味性 UI 元素
+            const comboContainer = document.getElementById('combo-container');
+            const comboText = document.getElementById('combo-text');
+            const weatherBadge = document.getElementById('weather-badge');
+            const weatherIcon = document.getElementById('weather-icon');
+            const weatherText = document.getElementById('weather-text');
+            const bossBarContainer = document.getElementById('boss-bar-container');
+            const bossNameEl = document.getElementById('boss-name');
+            const bossHpText = document.getElementById('boss-hp-text');
+            const bossHpBar = document.getElementById('boss-hp-bar');
+
+            // 音效合成器 (Web Audio API - 無需外部音檔)
+            let audioCtx = null;
+            function playSound(type) {
+                try {
+                    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
+                    
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    
+                    const now = audioCtx.currentTime;
+                    if (type === 'plant') {
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(320, now);
+                        osc.frequency.exponentialRampToValueAtTime(580, now + 0.15);
+                        gain.gain.setValueAtTime(0.15, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                        osc.start(now);
+                        osc.stop(now + 0.15);
+                    } else if (type === 'clear') {
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(450, now);
+                        osc.frequency.exponentialRampToValueAtTime(750, now + 0.12);
+                        gain.gain.setValueAtTime(0.15, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                        osc.start(now);
+                        osc.stop(now + 0.12);
+                    } else if (type === 'energy') {
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(600, now);
+                        osc.frequency.exponentialRampToValueAtTime(950, now + 0.18);
+                        gain.gain.setValueAtTime(0.12, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+                        osc.start(now);
+                        osc.stop(now + 0.18);
+                    } else if (type === 'alert') {
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(180, now);
+                        osc.frequency.linearRampToValueAtTime(140, now + 0.25);
+                        gain.gain.setValueAtTime(0.1, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                        osc.start(now);
+                        osc.stop(now + 0.25);
+                    } else if (type === 'pulse') {
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(260, now);
+                        osc.frequency.exponentialRampToValueAtTime(880, now + 0.5);
+                        gain.gain.setValueAtTime(0.2, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                        osc.start(now);
+                        osc.stop(now + 0.5);
+                    } else if (type === 'upgrade') {
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(440, now);
+                        osc.frequency.setValueAtTime(554, now + 0.08);
+                        osc.frequency.setValueAtTime(659, now + 0.16);
+                        gain.gain.setValueAtTime(0.18, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+                        osc.start(now);
+                        osc.stop(now + 0.35);
+                    }
+                } catch (e) {
+                    // 忽略音訊權限錯誤
+                }
+            }
+
+            // 遊戲狀態變數
+            let gameState = {
+                isRunning: false,
+                isPaused: false,
+                health: 100,
+                energy: 150,
+                score: 0,
+                day: 1,
+                dayTimer: 0,
+                dayDuration: 14, // 每14秒為一天
+                selectedTool: 'patrol',
+                maxSpeciesSeen: 0,
+                lastTime: 0,
+                combo: 0,
+                comboTimer: 0,
+                weather: 'clear', // clear, sunny, rain, heatwave
+                weatherTimer: 0,
+                spawnTimers: {
+                    energy: 0,
+                    invasive: 0,
+                    pollution: 0,
+                    poacher: 0
+                },
+                pulseWave: null // 全境生態復育光波動畫
+            };
+
+            // 遊戲實體陣列
+            let plants = [];       // 原生植物 (樹、濕地草，支援 Lv.1 ~ Lv.3 升級)
+            let wildlife = [];     // 原生野生動物
+            let threats = [];      // 生態威脅 (包含一般威脅與 Boss)
+            let guardians = [];    // 天敵生物防治單位
+            let energyOrbs = [];   // 可收集的陽光/露水能量球
+            let particles = [];    // 視覺粒子特效
+            let weatherDrops = []; // 雨滴或熱浪粒子
+
+            // 天氣系統設定
+            const WEATHERS = {
+                clear: { icon: '🌤️', name: '微風晴朗', color: 'border-emerald-600/60 text-emerald-200' },
+                sunny: { icon: '☀️', name: '陽光普照 (能量+50%)', color: 'border-amber-400 text-amber-200' },
+                rain: { icon: '🌧️', name: '季節暴雨 (需樹木固土)', color: 'border-sky-400 text-sky-200' },
+                heatwave: { icon: '🔥', name: '極端熱浪 (入侵加速)', color: 'border-orange-500 text-orange-200' }
+            };
+
+            // 工具配置與說明
+            const TOOLS = {
+                patrol: {
+                    cost: 0,
+                    desc: '當前工具：【巡護清除】點擊威脅累積 Combo！點擊已種植的植物可花費能量「升級進化」！'
+                },
+                plant_tree: {
+                    cost: 30,
+                    desc: '當前工具：【種植原生樹 (30能量)】穩固水土抵禦暴雨，並吸引森林動物！'
+                },
+                plant_reed: {
+                    cost: 45,
+                    desc: '當前工具：【濕地淨化草 (45能量)】種於河流中，淨化水質並大幅減緩福壽螺！'
+                },
+                bio_control: {
+                    cost: 70,
+                    desc: '當前工具：【天敵生物防治 (70能量)】釋放益蟲/益鳥巡邏，自動攻擊所有威脅與 Boss！'
+                },
+                eco_pulse: {
+                    cost: 120,
+                    desc: '當前工具：【全境生態復育 (120能量)】釋放淨化光波，重創全場威脅（對Boss造成巨額傷害）！'
+                }
+            };
+
+            // 原生動物物種定義
+            const WILDLIFE_TYPES = [
+                { name: '微光鳳蝶', emoji: '🦋', habitat: 'land', minPlants: 2, speed: 45 },
+                { name: '樹蛙', emoji: '🐸', habitat: 'river', minPlants: 2, speed: 25 },
+                { name: '領角鴞', emoji: '🦉', habitat: 'land', minPlants: 5, speed: 55 },
+                { name: '翠鳥', emoji: '🐦', habitat: 'river', minPlants: 4, speed: 60 },
+                { name: '台灣梅花鹿', emoji: '🦌', habitat: 'land', minPlants: 8, speed: 30 }
+            ];
+
+            // 調整畫布尺寸 (響應式)
+            function resizeCanvas() {
+                const rect = container.getBoundingClientRect();
+                canvas.width = rect.width || 800;
+                canvas.height = rect.height || 450;
+                if (!gameState.isRunning) {
+                    drawBackground();
+                }
+            }
+            window.addEventListener('resize', resizeCanvas);
+
+            // 判斷座標是否在河流區域內 (畫布中下方的蜿蜒河流)
+            function isInRiver(x, y) {
+                const riverCenterY = canvas.height * 0.72 + Math.sin(x * 0.008) * (canvas.height * 0.08);
+                const riverHalfWidth = canvas.height * 0.11;
+                return Math.abs(y - riverCenterY) < riverHalfWidth;
+            }
+
+            // 顯示浮動提示文字
+            function spawnFloatingText(x, y, text, color = '#fde047') {
+                const el = document.createElement('div');
+                el.className = 'floating-text text-xs sm:text-sm';
+                el.style.left = `${Math.min(Math.max(x - 20, 10), canvas.width - 80)}px`;
+                el.style.top = `${Math.max(y - 15, 10)}px`;
+                el.style.color = color;
+                el.textContent = text;
+                container.appendChild(el);
+                setTimeout(() => el.remove(), 1000);
+            }
+
+            // 更新事件橫幅
+            function setBanner(icon, text, isCrisis = false) {
+                eventIcon.textContent = icon;
+                eventText.textContent = text;
+                if (isCrisis) {
+                    eventBanner.classList.add('crisis-alert', 'border-red-500', 'text-red-200');
+                    eventBanner.classList.remove('border-emerald-700/50', 'text-emerald-100');
+                } else {
+                    eventBanner.classList.remove('crisis-alert', 'border-red-500', 'text-red-200');
+                    eventBanner.classList.add('border-emerald-700/50', 'text-emerald-100');
+                }
+            }
+
+            // 產生視覺粒子
+            function createParticles(x, y, color, count = 10) {
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 20 + Math.random() * 60;
+                    particles.push({
+                        x, y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        life: 0.5 + Math.random() * 0.4,
+                        maxLife: 0.9,
+                        color,
+                        size: 3 + Math.random() * 4
+                    });
+                }
+            }
+
+            // 觸發畫面震動與 Combo 增加
+            function triggerShake() {
+                container.classList.remove('shake');
+                void container.offsetWidth; // 強制重繪以重新觸發動畫
+                container.classList.add('shake');
+            }
+
+            function addCombo() {
+                gameState.combo++;
+                gameState.comboTimer = 3.5; // 3.5秒內繼續操作可維持連擊
+                if (gameState.combo >= 2) {
+                    comboContainer.classList.remove('hidden', 'combo-badge');
+                    void comboContainer.offsetWidth;
+                    comboContainer.classList.add('combo-badge');
+                    comboText.textContent = `${gameState.combo}x COMBO!`;
+                }
+            }
+
+            function setWeather(weatherKey) {
+                gameState.weather = weatherKey;
+                const wInfo = WEATHERS[weatherKey];
+                weatherIcon.textContent = wInfo.icon;
+                weatherText.textContent = wInfo.name;
+                weatherBadge.className = `bg-emerald-950/90 border text-xs sm:text-sm font-bold py-1.5 px-3 rounded-xl flex items-center gap-1.5 shadow-inner transition-colors ${wInfo.color}`;
+                
+                if (weatherKey === 'sunny') {
+                    setBanner('☀️', '天氣轉為【陽光普照】！植物光合作用加速，能量產出大幅提升！', false);
+                } else if (weatherKey === 'rain') {
+                    setBanner('🌧️', '【季節暴雨】來襲！若原生樹木不足，水土流失將降低生態健康度！', true);
+                } else if (weatherKey === 'heatwave') {
+                    setBanner('🔥', '【極端熱浪】警報！外來入侵物種繁殖速度加快，請加強巡護！', true);
+                } else {
+                    setBanner('🌤️', '天氣恢復【微風晴朗】，森林生態進入平穩期。', false);
+                }
+            }
+
+            // 初始化新遊戲
+            function initGame() {
+                startOverlay.classList.add('hidden');
+                gameoverOverlay.classList.add('hidden');
+                resizeCanvas();
+
+                gameState = {
+                    isRunning: true,
+                    isPaused: false,
+                    health: 100,
+                    energy: 150,
+                    score: 0,
+                    day: 1,
+                    dayTimer: 0,
+                    dayDuration: 14,
+                    selectedTool: 'patrol',
+                    maxSpeciesSeen: 0,
+                    lastTime: performance.now(),
+                    combo: 0,
+                    comboTimer: 0,
+                    weather: 'clear',
+                    weatherTimer: 0,
+                    spawnTimers: { energy: 1, invasive: 2.5, pollution: 6, poacher: 10 },
+                    pulseWave: null
+                };
+
+                plants = [];
+                wildlife = [];
+                threats = [];
+                guardians = [];
+                energyOrbs = [];
+                particles = [];
+                weatherDrops = [];
+
+                const w = canvas.width;
+                const h = canvas.height;
+
+                // 初始化雨滴池
+                for (let i = 0; i < 60; i++) {
+                    weatherDrops.push({
+                        x: Math.random() * w,
+                        y: Math.random() * h,
+                        speed: 280 + Math.random() * 150,
+                        len: 10 + Math.random() * 12
+                    });
+                }
+
+                // 預設種植幾棵初始原生樹與濕地草 (附帶 level 屬性)
+                plants.push({ type: 'tree', level: 1, x: w * 0.25, y: h * 0.32, hp: 100, maxHp: 100, age: 1, energyTimer: 2 });
+                plants.push({ type: 'tree', level: 1, x: w * 0.72, y: h * 0.28, hp: 100, maxHp: 100, age: 1, energyTimer: 4 });
+                plants.push({ type: 'reed', level: 1, x: w * 0.48, y: h * 0.72, hp: 100, maxHp: 100, age: 1, energyTimer: 3 });
+
+                // 預設生成一隻蝴蝶與一隻樹蛙，確保座標在有效範圍內
+                wildlife.push({
+                    ...WILDLIFE_TYPES[0],
+                    x: w * 0.32, y: h * 0.35,
+                    targetX: w * 0.65, targetY: h * 0.38
+                });
+                wildlife.push({
+                    ...WILDLIFE_TYPES[1],
+                    x: w * 0.48, y: h * 0.72,
+                    targetX: w * 0.62, targetY: h * 0.72
+                });
+
+                comboContainer.classList.add('hidden');
+                bossBarContainer.classList.add('hidden');
+                setWeather('clear');
+                updateToolSelection('patrol');
+                updateUI();
+                setBanner('🌱', '守護任務開始！快速連續點擊威脅可觸發 Combo 加倍獎勵！', false);
+                
+                pauseText.textContent = '暫停';
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            // 選擇工具
+            function updateToolSelection(toolName) {
+                gameState.selectedTool = toolName;
+                toolButtons.forEach(btn => {
+                    if (btn.dataset.tool === toolName) {
+                        btn.classList.add('active-tool');
+                    } else {
+                        btn.classList.remove('active-tool');
+                    }
+                });
+                toolDesc.textContent = TOOLS[toolName].desc;
+            }
+
+            // 處理畫布點擊/觸控互動
+            function handleCanvasInteract(clientX, clientY) {
+                if (!gameState.isRunning || gameState.isPaused) return;
+
+                const rect = canvas.getBoundingClientRect();
+                const x = clientX - rect.left;
+                const y = clientY - rect.top;
+
+                // 1. 優先檢查是否點擊到「能量球」 (任何工具都能順便收集)
+                for (let i = energyOrbs.length - 1; i >= 0; i--) {
+                    const orb = energyOrbs[i];
+                    if (Math.hypot(x - orb.x, y - orb.y) < 34) {
+                        addCombo();
+                        const bonus = Math.min(15, Math.floor(gameState.combo * 1.5));
+                        const totalVal = orb.value + bonus;
+                        gameState.energy += totalVal;
+                        gameState.score += 5 * Math.max(1, gameState.combo);
+                        playSound('energy');
+                        createParticles(orb.x, orb.y, '#fde047', 10);
+                        spawnFloatingText(orb.x, orb.y, `+${totalVal}⚡`, '#fde047');
+                        energyOrbs.splice(i, 1);
+                        updateUI();
+                        return;
+                    }
+                }
+
+                // 2. 檢查是否點擊到「生態威脅 / Boss」
+                for (let i = threats.length - 1; i >= 0; i--) {
+                    const t = threats[i];
+                    const hitRadius = t.isBoss ? 52 : 36;
+                    if (Math.hypot(x - t.x, y - t.y) < hitRadius) {
+                        addCombo();
+                        const dmg = 50 + Math.min(30, gameState.combo * 3); // 連擊越高點擊傷害越高！
+                        t.hp -= dmg;
+                        createParticles(t.x, t.y, t.isBoss ? '#fb923c' : '#f87171', t.isBoss ? 14 : 8);
+                        if (t.isBoss) triggerShake();
+
+                        if (t.hp <= 0) {
+                            const comboBonus = Math.min(25, gameState.combo * 2);
+                            const rewardEnergy = (t.isBoss ? 80 : (t.type === 'poacher' ? 20 : 10)) + comboBonus;
+                            const rewardScore = (t.isBoss ? 300 : (t.type === 'poacher' ? 50 : 25)) * Math.max(1, Math.min(5, gameState.combo));
+                            gameState.energy += rewardEnergy;
+                            gameState.score += rewardScore;
+                            gameState.health = Math.min(100, gameState.health + (t.isBoss ? 15 : 2));
+                            playSound('clear');
+                            triggerShake();
+                            spawnFloatingText(t.x, t.y, `${t.isBoss ? '擊退大魔王!' : '清除!'} +${rewardEnergy}⚡`, '#4ade80');
+                            if (t.isBoss) {
+                                bossBarContainer.classList.add('hidden');
+                                setBanner('🎉', `太棒了！成功擊退【${t.name}】，森林危機解除！`, false);
+                            }
+                            threats.splice(i, 1);
+                        } else {
+                            playSound('clear');
+                            spawnFloatingText(t.x, t.y, `-${dmg}`, '#fbbf24');
+                        }
+                        updateUI();
+                        return;
+                    }
+                }
+
+                // 3. 在巡護模式下，點擊已有的成熟植物可進行「棲地進化升級」(Lv.1 -> Lv.3)
+                const tool = gameState.selectedTool;
+                if (tool === 'patrol') {
+                    for (let i = 0; i < plants.length; i++) {
+                        const p = plants[i];
+                        if (Math.hypot(x - p.x, y - p.y) < 32) {
+                            if (p.level < 3) {
+                                const upgradeCost = p.level === 1 ? 40 : 75;
+                                if (gameState.energy >= upgradeCost) {
+                                    gameState.energy -= upgradeCost;
+                                    p.level++;
+                                    p.maxHp += 50;
+                                    p.hp = p.maxHp;
+                                    gameState.score += 60 * p.level;
+                                    gameState.health = Math.min(100, gameState.health + 5);
+                                    playSound('upgrade');
+                                    createParticles(p.x, p.y, '#fde047', 16);
+                                    const title = p.type === 'tree' ? (p.level === 2 ? '巨木林' : '微光神木') : (p.level === 2 ? '繁茂蘆葦叢' : '黃金紅樹林');
+                                    spawnFloatingText(p.x, p.y, `進化為 Lv.${p.level} ${title}!`, '#fde047');
+                                    updateUI();
+                                } else {
+                                    playSound('alert');
+                                    spawnFloatingText(p.x, p.y, `升級需 ${upgradeCost}⚡`, '#f87171');
+                                }
+                            } else {
+                                spawnFloatingText(p.x, p.y, `已達最高等級 Lv.3!`, '#34d399');
+                            }
+                            return;
+                        }
+                    }
+                    // 巡護點擊空地顯示波紋
+                    createParticles(x, y, '#a7f3d0', 4);
+                    return;
+                }
+
+                // 4. 執行當前選取的建造/技能工具
+                const cost = TOOLS[tool].cost;
+
+                if (gameState.energy < cost) {
+                    playSound('alert');
+                    spawnFloatingText(x, y, '能量不足!', '#f87171');
+                    return;
+                }
+
+                if (tool === 'plant_tree') {
+                    if (isInRiver(x, y)) {
+                        spawnFloatingText(x, y, '原生樹無法種在河裡!', '#f87171');
+                        return;
+                    }
+                    if (plants.some(p => Math.hypot(p.x - x, p.y - y) < 36)) {
+                        spawnFloatingText(x, y, '此處已有植被!', '#fbbf24');
+                        return;
+                    }
+                    gameState.energy -= cost;
+                    gameState.score += 30;
+                    gameState.health = Math.min(100, gameState.health + 3);
+                    plants.push({ type: 'tree', level: 1, x, y, hp: 100, maxHp: 100, age: 0.2, energyTimer: 0 });
+                    playSound('plant');
+                    createParticles(x, y, '#34d399', 12);
+                    spawnFloatingText(x, y, '種植原生樹 +3💚', '#34d399');
+                } 
+                else if (tool === 'plant_reed') {
+                    if (!isInRiver(x, y)) {
+                        spawnFloatingText(x, y, '請種植在河流濕地帶!', '#38bdf8');
+                        return;
+                    }
+                    if (plants.some(p => Math.hypot(p.x - x, p.y - y) < 32)) {
+                        spawnFloatingText(x, y, '此處已有水草!', '#fbbf24');
+                        return;
+                    }
+                    gameState.energy -= cost;
+                    gameState.score += 40;
+                    gameState.health = Math.min(100, gameState.health + 4);
+                    plants.push({ type: 'reed', level: 1, x, y, hp: 100, maxHp: 100, age: 0.2, energyTimer: 0 });
+                    playSound('plant');
+                    createParticles(x, y, '#2dd4bf', 12);
+                    spawnFloatingText(x, y, '濕地淨化草 +4💚', '#2dd4bf');
+                }
+                else if (tool === 'bio_control') {
+                    gameState.energy -= cost;
+                    gameState.score += 50;
+                    guardians.push({
+                        x, y,
+                        vx: 0, vy: 0,
+                        life: 40,
+                        attackCooldown: 0
+                    });
+                    playSound('plant');
+                    createParticles(x, y, '#38bdf8', 15);
+                    spawnFloatingText(x, y, '釋放天敵益蟲群!', '#38bdf8');
+                }
+                else if (tool === 'eco_pulse') {
+                    gameState.energy -= cost;
+                    gameState.score += 100;
+                    gameState.health = Math.min(100, gameState.health + 20);
+                    gameState.pulseWave = { x, y, radius: 10, maxRadius: Math.max(canvas.width, canvas.height) };
+                    triggerShake();
+                    
+                    // 清除一般威脅，對 Boss 造成 350 點巨額傷害
+                    for (let i = threats.length - 1; i >= 0; i--) {
+                        const t = threats[i];
+                        createParticles(t.x, t.y, '#c084fc', 15);
+                        if (t.isBoss) {
+                            t.hp -= 350;
+                            spawnFloatingText(t.x, t.y, '淨化重擊 -350!', '#e879f9');
+                            if (t.hp <= 0) {
+                                bossBarContainer.classList.add('hidden');
+                                threats.splice(i, 1);
+                            }
+                        } else {
+                            threats.splice(i, 1);
+                        }
+                    }
+                    // 治療所有植物
+                    plants.forEach(p => p.hp = p.maxHp);
+
+                    playSound('pulse');
+                    setBanner('✨', '全境生態復育光波已啟動！外來威脅已淨化！', false);
+                    spawnFloatingText(x, y, '全境生態淨化 +20💚', '#e879f9');
+                }
+
+                updateUI();
+            }
+
+            // 綁定滑鼠與觸控事件
+            canvas.addEventListener('mousedown', (e) => handleCanvasInteract(e.clientX, e.clientY));
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                if (e.touches.length > 0) {
+                    handleCanvasInteract(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: false });
+
+            // 生成生態威脅邏輯
+            function spawnThreat(type) {
+                const w = canvas.width;
+                const h = canvas.height;
+                let x, y;
+
+                if (type === 'mikania') {
+                    // 薇甘菊：生成在陸地，優先靠近原生樹
+                    const trees = plants.filter(p => p.type === 'tree');
+                    if (trees.length > 0 && Math.random() < 0.7) {
+                        const target = trees[Math.floor(Math.random() * trees.length)];
+                        x = Math.min(Math.max(target.x + (Math.random() - 0.5) * 80, 30), w - 30);
+                        y = Math.min(Math.max(target.y + (Math.random() - 0.5) * 80, 30), h * 0.55);
+                    } else {
+                        x = 40 + Math.random() * (w - 80);
+                        y = 40 + Math.random() * (h * 0.5);
+                    }
+                    threats.push({ type: 'mikania', name: '薇甘菊', emoji: '🌿', x, y, hp: 50, spreadTimer: 0, radius: 22 });
+                } 
+                else if (type === 'snail') {
+                    // 福壽螺：生成在河流中
+                    x = 40 + Math.random() * (w - 80);
+                    y = h * 0.72 + Math.sin(x * 0.008) * (h * 0.08) + (Math.random() - 0.5) * 25;
+                    threats.push({ type: 'snail', name: '福壽螺', emoji: '🐌', x, y, hp: 50, spreadTimer: 0, radius: 20 });
+                }
+                else if (type === 'pollution') {
+                    // 化學廢料桶：隨機出現在河岸或林地
+                    x = 40 + Math.random() * (w - 80);
+                    y = 50 + Math.random() * (h - 90);
+                    threats.push({ type: 'pollution', name: '有毒廢桶', emoji: '🛢️', x, y, hp: 100, spreadTimer: 0, radius: 26 });
+                    setBanner('⚠️', '警告！發現非法傾倒的化學廢桶，正在毒化周邊生態！', true);
+                }
+                else if (type === 'poacher') {
+                    // 盜獵無人機：從邊緣飛入尋找動物
+                    x = Math.random() < 0.5 ? 20 : w - 20;
+                    y = 40 + Math.random() * (h * 0.6);
+                    threats.push({ type: 'poacher', name: '盜獵無人機', emoji: '🚁', x, y, hp: 50, spreadTimer: 0, radius: 24 });
+                    setBanner('🚨', '警報！盜獵無人機入侵森林，請立即點擊攔截！', true);
+                }
+                else if (type === 'boss') {
+                    // 每逢第 3, 6, 9 天出現生態大魔王
+                    const isRiverBoss = Math.random() < 0.5;
+                    const bossMaxHp = 400 + gameState.day * 60;
+                    if (isRiverBoss) {
+                        threats.push({
+                            type: 'boss_ship', isBoss: true, name: '巨型非法排污船', emoji: '🚢',
+                            x: w * 0.15, y: h * 0.72, hp: bossMaxHp, maxHp: bossMaxHp, spreadTimer: 0, radius: 42
+                        });
+                    } else {
+                        threats.push({
+                            type: 'boss_vine', isBoss: true, name: '超級薇甘菊母株', emoji: '👾',
+                            x: w * 0.5, y: h * 0.3, hp: bossMaxHp, maxHp: bossMaxHp, spreadTimer: 0, radius: 42
+                        });
+                    }
+                    playSound('alert');
+                    triggerShake();
+                    bossBarContainer.classList.remove('hidden');
+                    setBanner('👹', `重大生態危機！【${threats[threats.length - 1].name}】出現，請快速點擊連擊將其擊退！`, true);
+                }
+            }
+
+            // 檢查並更新野生動物多樣性
+            function updateWildlifeEcosystem(dt) {
+                // 計算總棲地等級點數 (升級後的植物提供更多棲地價值)
+                const treePower = plants.filter(p => p.type === 'tree' && p.age >= 0.6).reduce((sum, p) => sum + p.level, 0);
+                const reedPower = plants.filter(p => p.type === 'reed' && p.age >= 0.6).reduce((sum, p) => sum + p.level, 0);
+
+                // 根據棲地條件自然吸引動物回歸
+                WILDLIFE_TYPES.forEach(species => {
+                    const currentCount = wildlife.filter(w => w.name === species.name).length;
+                    const habitatReady = species.habitat === 'land' ? (treePower >= species.minPlants) : (reedPower >= species.minPlants);
+                    
+                    // 當健康度良好且棲地足夠時，有機率吸引新個體
+                    if (habitatReady && currentCount < 2 && gameState.health > 50 && Math.random() < 0.018 * dt * 60) {
+                        const spawnX = 30 + Math.random() * (canvas.width - 60);
+                        const spawnY = species.habitat === 'river'
+                            ? canvas.height * 0.72 + Math.sin(spawnX * 0.008) * (canvas.height * 0.07)
+                            : 35 + Math.random() * (canvas.height * 0.52);
+                        wildlife.push({
+                            ...species,
+                            x: spawnX,
+                            y: spawnY,
+                            targetX: 30 + Math.random() * (canvas.width - 60),
+                            targetY: spawnY
+                        });
+                        spawnFloatingText(spawnX, spawnY - 15, `${species.emoji} ${species.name} 回歸了!`, '#38bdf8');
+                    }
+                });
+
+                wildlife.forEach(animal => {
+                    const dx = animal.targetX - animal.x;
+                    const dy = animal.targetY - animal.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < 15) {
+                        animal.targetX = 30 + Math.random() * (canvas.width - 60);
+                        if (animal.habitat === 'river') {
+                            animal.targetY = canvas.height * 0.72 + Math.sin(animal.targetX * 0.008) * (canvas.height * 0.07);
+                        } else {
+                            animal.targetY = 35 + Math.random() * (canvas.height * 0.52);
+                        }
+                    } else {
+                        animal.x += (dx / dist) * animal.speed * dt;
+                        animal.y += (dy / dist) * animal.speed * dt;
+                    }
+                });
+
+                // 計算目前獨特物種數量
+                const uniqueSpecies = new Set(wildlife.map(w => w.name)).size;
+                if (uniqueSpecies > gameState.maxSpeciesSeen) {
+                    gameState.maxSpeciesSeen = uniqueSpecies;
+                }
+                statWildlife.textContent = `${uniqueSpecies} 種 (${wildlife.length}隻)`;
+            }
+
+            // 主邏輯更新迴圈
+            function update(dt) {
+                if (!gameState.isRunning || gameState.isPaused) return;
+
+                // 0. 更新連擊 Combo 計時器
+                if (gameState.combo > 0) {
+                    gameState.comboTimer -= dt;
+                    if (gameState.comboTimer <= 0) {
+                        gameState.combo = 0;
+                        comboContainer.classList.add('hidden');
+                    }
+                }
+
+                // 1. 天數與難度推進 + Boss 觸發
+                gameState.dayTimer += dt;
+                if (gameState.dayTimer >= gameState.dayDuration) {
+                    gameState.dayTimer = 0;
+                    gameState.day++;
+                    gameState.score += 100 + wildlife.length * 15;
+                    gameState.energy += 25;
+
+                    if (gameState.day % 3 === 0 && !threats.some(t => t.isBoss)) {
+                        spawnThreat('boss');
+                    } else {
+                        setBanner('🌅', `第 ${gameState.day} 天到來！森林獲得生態穩定獎勵 +25⚡`, false);
+                    }
+                }
+
+                // 動態天氣切換 (每 18 秒輪換一次)
+                gameState.weatherTimer += dt;
+                if (gameState.weatherTimer >= 18) {
+                    gameState.weatherTimer = 0;
+                    const keys = Object.keys(WEATHERS);
+                    const nextWeather = keys[Math.floor(Math.random() * keys.length)];
+                    setWeather(nextWeather);
+                }
+
+                // 隨天數與天氣調整威脅生成速度
+                const weatherSpeedMult = gameState.weather === 'heatwave' ? 1.45 : 1.0;
+                const difficultyFactor = (1 + (gameState.day - 1) * 0.16) * weatherSpeedMult;
+
+                // 2. 自然陽光能量球生成
+                gameState.spawnTimers.energy += dt * (gameState.weather === 'sunny' ? 1.5 : 1.0);
+                if (gameState.spawnTimers.energy >= 4.2) {
+                    gameState.spawnTimers.energy = 0;
+                    energyOrbs.push({
+                        x: 40 + Math.random() * (canvas.width - 80),
+                        y: 40 + Math.random() * (canvas.height - 80),
+                        value: gameState.weather === 'sunny' ? 22 : 15,
+                        life: 12,
+                        bobOffset: Math.random() * Math.PI * 2
+                    });
+                }
+
+                // 3. 威脅生成計時器
+                gameState.spawnTimers.invasive += dt * difficultyFactor;
+                if (gameState.spawnTimers.invasive >= 6.5) {
+                    gameState.spawnTimers.invasive = 0;
+                    spawnThreat(Math.random() < 0.65 ? 'mikania' : 'snail');
+                }
+
+                gameState.spawnTimers.pollution += dt * difficultyFactor;
+                if (gameState.spawnTimers.pollution >= 16) {
+                    gameState.spawnTimers.pollution = 0;
+                    spawnThreat('pollution');
+                }
+
+                if (gameState.day >= 2) {
+                    gameState.spawnTimers.poacher += dt * difficultyFactor;
+                    if (gameState.spawnTimers.poacher >= 20) {
+                        gameState.spawnTimers.poacher = 0;
+                        spawnThreat('poacher');
+                    }
+                }
+
+                // 4. 更新植物生長與能量產出 (受等級與天氣加成)
+                const energyWeatherMult = gameState.weather === 'sunny' ? 1.5 : 1.0;
+                plants.forEach(p => {
+                    if (p.age < 1) {
+                        p.age = Math.min(1, p.age + dt * 0.18);
+                    }
+                    p.energyTimer += dt;
+                    if (p.energyTimer >= 7.5) {
+                        p.energyTimer = 0;
+                        const baseYield = (p.type === 'tree' ? 4 : 6) * p.level;
+                        gameState.energy += Math.round(baseYield * energyWeatherMult);
+                        createParticles(p.x, p.y - 10, '#fde047', 3 + p.level);
+                    }
+                });
+
+                // 5. 更新生態威脅行為 (擴散、破壞植物、Boss 技能、扣減健康度)
+                let healthDrain = 0;
+                let activeBoss = null;
+
+                for (let i = threats.length - 1; i >= 0; i--) {
+                    const t = threats[i];
+                    t.spreadTimer += dt;
+
+                    if (t.isBoss) {
+                        activeBoss = t;
+                        healthDrain += 2.2;
+                        if (t.type === 'boss_ship') {
+                            // 排污船沿河流左右巡航並釋放廢桶
+                            t.x += Math.cos(performance.now() * 0.0008) * 35 * dt;
+                            t.y = canvas.height * 0.72 + Math.sin(t.x * 0.008) * (canvas.height * 0.08);
+                        }
+                        // Boss 每 6 秒召喚小威脅
+                        if (t.spreadTimer >= 6 && threats.length < 16) {
+                            t.spreadTimer = 0;
+                            spawnThreat(t.type === 'boss_ship' ? 'snail' : 'mikania');
+                        }
+                    }
+                    else if (t.type === 'mikania' || t.type === 'snail') {
+                        healthDrain += 0.8;
+                        plants.forEach(p => {
+                            if (Math.hypot(p.x - t.x, p.y - t.y) < 55) {
+                                p.hp -= 6 * dt;
+                            }
+                        });
+                        if (t.spreadTimer >= 9 && threats.length < 18) {
+                            t.spreadTimer = 0;
+                            const nx = Math.min(Math.max(t.x + (Math.random() - 0.5) * 90, 25), canvas.width - 25);
+                            const ny = Math.min(Math.max(t.y + (Math.random() - 0.5) * 70, 25), canvas.height - 25);
+                            threats.push({ ...t, x: nx, y: ny, hp: 50, spreadTimer: 0 });
+                            setBanner('⚠️', `警告！${t.name}正在迅速蔓延擴散，請盡快清除！`, true);
+                        }
+                    } 
+                    else if (t.type === 'pollution') {
+                        healthDrain += 1.6;
+                        plants.forEach(p => {
+                            if (Math.hypot(p.x - t.x, p.y - t.y) < 75) {
+                                p.hp -= 10 * dt;
+                            }
+                        });
+                    }
+                    else if (t.type === 'poacher') {
+                        healthDrain += 1.0;
+                        if (wildlife.length > 0) {
+                            const target = wildlife[0];
+                            const dx = target.x - t.x;
+                            const dy = target.y - t.y;
+                            const dist = Math.hypot(dx, dy);
+                            if (dist > 5) {
+                                t.x += (dx / dist) * 35 * dt;
+                                t.y += (dy / dist) * 35 * dt;
+                            }
+                            if (dist < 22) {
+                                wildlife.splice(0, 1);
+                                gameState.health -= 8;
+                                playSound('alert');
+                                spawnFloatingText(t.x, t.y, '野生動物遭盜獵驅離! -8💚', '#ef4444');
+                                threats.splice(i, 1);
+                            }
+                        } else {
+                            t.x += Math.sin(performance.now() * 0.002) * 30 * dt;
+                        }
+                    }
+                }
+
+                // 更新 Boss 血條 UI
+                if (activeBoss) {
+                    bossBarContainer.classList.remove('hidden');
+                    bossNameEl.textContent = `👹 ${activeBoss.name}`;
+                    bossHpText.textContent = `${Math.max(0, Math.ceil(activeBoss.hp))} / ${activeBoss.maxHp}`;
+                    bossHpBar.style.width = `${Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100)}%`;
+                } else {
+                    bossBarContainer.classList.add('hidden');
+                }
+
+                // 移除枯死的植物
+                for (let i = plants.length - 1; i >= 0; i--) {
+                    if (plants[i].hp <= 0) {
+                        spawnFloatingText(plants[i].x, plants[i].y, '植被枯萎了...', '#fca5a5');
+                        plants.splice(i, 1);
+                    }
+                }
+
+                // 6. 更新天敵生物防治單位 (可自動攻擊所有威脅包含 Boss)
+                for (let i = guardians.length - 1; i >= 0; i--) {
+                    const g = guardians[i];
+                    g.life -= dt;
+                    g.attackCooldown -= dt;
+                    if (g.life <= 0) {
+                        guardians.splice(i, 1);
+                        continue;
+                    }
+
+                    if (threats.length > 0) {
+                        const target = threats[0];
+                        const dx = target.x - g.x;
+                        const dy = target.y - g.y;
+                        const dist = Math.hypot(dx, dy);
+                        if (dist > 18) {
+                            g.x += (dx / dist) * 95 * dt;
+                            g.y += (dy / dist) * 95 * dt;
+                        } else if (g.attackCooldown <= 0) {
+                            g.attackCooldown = 0.7;
+                            target.hp -= 28;
+                            createParticles(target.x, target.y, '#38bdf8', 5);
+                            if (target.hp <= 0) {
+                                const idx = threats.indexOf(target);
+                                if (idx > -1) threats.splice(idx, 1);
+                                gameState.score += 20;
+                                spawnFloatingText(target.x, target.y, '天敵清除成功!', '#38bdf8');
+                            }
+                        }
+                    } else {
+                        g.x += Math.cos(performance.now() * 0.003 + i) * 40 * dt;
+                        g.y += Math.sin(performance.now() * 0.003 + i) * 40 * dt;
+                    }
+                }
+
+                // 7. 更新能量球生命週期
+                for (let i = energyOrbs.length - 1; i >= 0; i--) {
+                    energyOrbs[i].life -= dt;
+                    if (energyOrbs[i].life <= 0) {
+                        energyOrbs.splice(i, 1);
+                    }
+                }
+
+                // 8. 更新粒子、光波與雨滴特效
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const pt = particles[i];
+                    pt.x += pt.vx * dt;
+                    pt.y += pt.vy * dt;
+                    pt.life -= dt;
+                    if (pt.life <= 0) particles.splice(i, 1);
+                }
+
+                if (gameState.weather === 'rain') {
+                    weatherDrops.forEach(d => {
+                        d.y += d.speed * dt;
+                        d.x -= 40 * dt;
+                        if (d.y > canvas.height) {
+                            d.y = -15;
+                            d.x = Math.random() * (canvas.width + 50);
+                        }
+                    });
+                }
+
+                if (gameState.pulseWave) {
+                    gameState.pulseWave.radius += 550 * dt;
+                    if (gameState.pulseWave.radius >= gameState.pulseWave.maxRadius) {
+                        gameState.pulseWave = null;
+                    }
+                }
+
+                // 9. 更新野生動物與生態健康度結算
+                updateWildlifeEcosystem(dt);
+
+                // 原生植物提供自然恢復力 (升級後的植物恢復力更強)
+                const ecoRecovery = plants.reduce((sum, p) => sum + 0.16 * p.level, 0);
+                // 暴雨天氣下若樹木總等級小於 4，會產生水土流失扣血
+                const rainErosion = (gameState.weather === 'rain' && plants.filter(p => p.type === 'tree').reduce((s, p) => s + p.level, 0) < 4) ? 1.2 : 0;
+
+                gameState.health = Math.min(100, Math.max(0, gameState.health - (healthDrain + rainErosion - ecoRecovery) * dt));
+
+                if (gameState.health <= 0) {
+                    endGame();
+                }
+
+                updateUI();
+            }
+
+            // 更新頂部 UI 數值
+            function updateUI() {
+                const hp = Math.round(gameState.health);
+                statHealth.textContent = `${hp}%`;
+                barHealth.style.width = `${hp}%`;
+                statEnergy.textContent = Math.floor(gameState.energy);
+                statDay.textContent = `第 ${gameState.day} 天`;
+                statScore.textContent = `(${gameState.score}分)`;
+            }
+
+            // 遊戲結束處理
+            function endGame() {
+                gameState.isRunning = false;
+                playSound('alert');
+                document.getElementById('go-days').textContent = `${gameState.day} 天`;
+                document.getElementById('go-species').textContent = `${gameState.maxSpeciesSeen} 種`;
+                document.getElementById('go-score').textContent = `${gameState.score} 分`;
+                gameoverOverlay.classList.remove('hidden');
+            }
+
+            // 繪製森林與河流背景
+            function drawBackground() {
+                const w = canvas.width;
+                const h = canvas.height;
+
+                // 陸地漸層背景
+                const landGrad = ctx.createLinearGradient(0, 0, 0, h);
+                landGrad.addColorStop(0, '#14532d');
+                landGrad.addColorStop(0.65, '#166534');
+                landGrad.addColorStop(1, '#064e3b');
+                ctx.fillStyle = landGrad;
+                ctx.fillRect(0, 0, w, h);
+
+                // 繪製蜿蜒河流濕地帶
+                ctx.save();
+                ctx.beginPath();
+                const riverHalfWidth = h * 0.11;
+                for (let x = 0; x <= w; x += 15) {
+                    const y = h * 0.72 + Math.sin(x * 0.008) * (h * 0.08) - riverHalfWidth;
+                    if (x === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                for (let x = w; x >= 0; x -= 15) {
+                    const y = h * 0.72 + Math.sin(x * 0.008) * (h * 0.08) + riverHalfWidth;
+                    ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+
+                const waterGrad = ctx.createLinearGradient(0, h * 0.55, 0, h * 0.9);
+                waterGrad.addColorStop(0, '#0284c7');
+                waterGrad.addColorStop(0.5, '#0369a1');
+                waterGrad.addColorStop(1, '#075985');
+                ctx.fillStyle = waterGrad;
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 主畫面渲染函式
+            function render() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                drawBackground();
+
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                // 1. 繪製原生植物 (顯示等級光環與體型大小)
+                plants.forEach(p => {
+                    const levelBonus = (p.level - 1) * 0.22;
+                    const scale = (0.5 + p.age * 0.5) + levelBonus;
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    
+                    // 等級 2 以上顯示生態光環
+                    if (p.level >= 2) {
+                        ctx.beginPath();
+                        ctx.arc(0, 4, 22 * scale, 0, Math.PI * 2);
+                        ctx.strokeStyle = p.level === 3 ? 'rgba(253, 224, 71, 0.7)' : 'rgba(52, 211, 153, 0.5)';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    }
+
+                    // 樹蔭
+                    ctx.beginPath();
+                    ctx.ellipse(0, 14 * scale, 18 * scale, 8 * scale, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+                    ctx.fill();
+
+                    // 植物本體
+                    ctx.font = `${Math.round(30 * scale)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+                    ctx.fillText(p.type === 'tree' ? '🌳' : '🌾', 0, -4 * scale);
+
+                    // 等級星標與血條
+                    if (p.level > 1) {
+                        ctx.font = 'bold 10px "Noto Sans TC", sans-serif';
+                        ctx.fillStyle = '#fde047';
+                        ctx.fillText(`Lv.${p.level}`, 0, -24 * scale);
+                    }
+                    if (p.hp < p.maxHp) {
+                        const bw = 28;
+                        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                        ctx.fillRect(-bw / 2, -22 * scale, bw, 4);
+                        ctx.fillStyle = '#4ade80';
+                        ctx.fillRect(-bw / 2, -22 * scale, bw * Math.max(0, p.hp / p.maxHp), 4);
+                    }
+                    ctx.restore();
+                });
+
+                // 2. 繪製原生野生動物 (加入明確字型、陰影與生態光點，防止貼圖消失)
+                wildlife.forEach((w, idx) => {
+                    // 確保動物座標永遠不會超出畫布範圍
+                    if (isNaN(w.x) || isNaN(w.y) || w.x < 10 || w.x > canvas.width - 10) {
+                        w.x = canvas.width * 0.5;
+                        w.y = w.habitat === 'river' ? canvas.height * 0.72 : canvas.height * 0.35;
+                    }
+
+                    const hop = Math.abs(Math.sin(performance.now() * 0.006 + idx)) * 5;
+                    ctx.save();
+                    ctx.translate(w.x, w.y);
+
+                    // 腳下微光棲息光環，讓動物在深色森林背景下更顯眼
+                    ctx.beginPath();
+                    ctx.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+                    ctx.fill();
+
+                    // 設定完整 Emoji 字型與實色填充
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = '28px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+                    ctx.fillText(w.emoji, 0, -hop);
+                    ctx.restore();
+                });
+
+                // 3. 繪製生態威脅 (含 Boss 特大繪製與紅色警示光圈)
+                const pulse = 1 + Math.sin(performance.now() * 0.008) * 0.15;
+                threats.forEach(t => {
+                    ctx.save();
+                    ctx.translate(t.x, t.y);
+
+                    // 危險範圍光暈
+                    ctx.beginPath();
+                    ctx.arc(0, 0, t.radius * pulse, 0, Math.PI * 2);
+                    ctx.fillStyle = t.isBoss ? 'rgba(220, 38, 38, 0.4)' : (t.type === 'pollution' ? 'rgba(168, 85, 247, 0.28)' : 'rgba(239, 68, 68, 0.28)');
+                    ctx.fill();
+                    ctx.lineWidth = t.isBoss ? 3.5 : 2;
+                    ctx.strokeStyle = t.isBoss ? '#fbbf24' : (t.type === 'pollution' ? '#c084fc' : '#f87171');
+                    ctx.stroke();
+
+                    ctx.font = t.isBoss ? '48px sans-serif' : '28px sans-serif';
+                    ctx.fillText(t.emoji, 0, 0);
+
+                    // 標籤
+                    ctx.font = `bold ${t.isBoss ? 12 : 10}px "Noto Sans TC", sans-serif`;
+                    ctx.fillStyle = t.isBoss ? '#fde047' : '#fecaca';
+                    ctx.fillText(t.name, 0, t.isBoss ? 34 : 22);
+                    ctx.restore();
+                });
+
+                // 4. 繪製天敵生物防治單位
+                guardians.forEach(g => {
+                    ctx.save();
+                    ctx.translate(g.x, g.y);
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+                    ctx.fill();
+                    ctx.font = '22px sans-serif';
+                    ctx.fillText('🐞', 0, 0);
+                    ctx.restore();
+                });
+
+                // 5. 繪製陽光能量球
+                energyOrbs.forEach(orb => {
+                    const bob = Math.sin(performance.now() * 0.005 + orb.bobOffset) * 5;
+                    ctx.save();
+                    ctx.translate(orb.x, orb.y + bob);
+
+                    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+                    glow.addColorStop(0, 'rgba(253, 224, 71, 0.9)');
+                    glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+                    ctx.fillStyle = glow;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.font = '22px sans-serif';
+                    ctx.fillText('☀️', 0, 0);
+                    ctx.restore();
+                });
+
+                // 6. 繪製全境生態復育光波
+                if (gameState.pulseWave) {
+                    const pw = gameState.pulseWave;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(pw.x, pw.y, pw.radius, 0, Math.PI * 2);
+                    ctx.lineWidth = 8;
+                    ctx.strokeStyle = `rgba(232, 121, 249, ${1 - pw.radius / pw.maxRadius})`;
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                // 7. 繪製粒子特效
+                particles.forEach(pt => {
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+                    ctx.fillStyle = pt.color;
+                    ctx.beginPath();
+                    ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                });
+
+                // 8. 繪製動態天氣氛圍濾鏡 (暴雨雨滴 / 熱浪暖光 / 陽光光束)
+                if (gameState.weather === 'rain') {
+                    ctx.save();
+                    ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    weatherDrops.forEach(d => {
+                        ctx.moveTo(d.x, d.y);
+                        ctx.lineTo(d.x - 3, d.y + d.len);
+                    });
+                    ctx.stroke();
+                    ctx.restore();
+                } else if (gameState.weather === 'heatwave') {
+                    ctx.fillStyle = 'rgba(234, 88, 12, 0.14)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                } else if (gameState.weather === 'sunny') {
+                    ctx.fillStyle = 'rgba(253, 224, 71, 0.08)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                }
+            }
+
+            // 動畫主循環
+            function gameLoop(timestamp) {
+                if (!gameState.isRunning) return;
+
+                const dt = Math.min((timestamp - gameState.lastTime) / 1000, 0.1);
+                gameState.lastTime = timestamp;
+
+                update(dt);
+                render();
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            // 按鈕事件監聽
+            btnStart.addEventListener('click', initGame);
+            btnRestart.addEventListener('click', initGame);
+
+            btnPause.addEventListener('click', () => {
+                if (!gameState.isRunning) return;
+                gameState.isPaused = !gameState.isPaused;
+                pauseText.textContent = gameState.isPaused ? '繼續' : '暫停';
+                if (!gameState.isPaused) {
+                    gameState.lastTime = performance.now();
+                }
+            });
+
+            btnEncyclopedia.addEventListener('click', () => {
+                if (gameState.isRunning && !gameState.isPaused) {
+                    gameState.isPaused = true;
+                    pauseText.textContent = '繼續';
+                }
+                encyclopediaModal.classList.remove('hidden');
+            });
+
+            const closeEncyclopedia = () => {
+                encyclopediaModal.classList.add('hidden');
+            };
+            btnCloseModal.addEventListener('click', closeEncyclopedia);
+            btnConfirmModal.addEventListener('click', closeEncyclopedia);
+
+            toolButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    updateToolSelection(btn.dataset.tool);
+                });
+            });
+
+            // 視窗載入後初始化畫布大小
+            window.onload = function() {
+                resizeCanvas();
+            };
+        })();
+    </script>
+</body>
+</html>
