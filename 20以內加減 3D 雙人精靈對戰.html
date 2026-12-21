@@ -1,0 +1,3161 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>20 以內加減法 3D 雙人精靈對戰</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Three.js r128 用於 3D 混合 Emoji 戰鬥舞台 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- 載入 Inter 與繁體中文字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background-color: #020617;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* 自訂捲軸樣式，方便大屏與平板瀏覽 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(99, 102, 241, 0.5);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(129, 140, 248, 0.8);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col overflow-x-hidden selection:bg-indigo-500 selection:text-white">
+
+  <!-- 應用程式主掛載容器 -->
+  <div id="app" class="w-full min-h-screen flex flex-col"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================================
+      // 1. 小精靈設定（含專屬天賦）與元素攻擊常數
+      // ============================================================================
+
+      const DEFAULT_STATUSES = {
+        burn: 0,
+        burnDps: 3,
+        freeze: 0,
+        freezeReduction: 5,
+        freezeMinDamage: 1,
+        poison: 0,
+        poisonDps: 1
+      };
+
+      const SPIRITS = [
+        {
+          id: 'dragon',
+          name: '烈焰神龍',
+          emoji: '🐉',
+          primaryColor: '#f97316',
+          glowHex: 0xf97316,
+          badgeBg: 'from-orange-500 to-red-600',
+          traitBadge: '🔥 灼燒 -5HP/s',
+          desc: '噴火灼燒強化：每秒 -5 HP，持續 3 秒',
+          hpMultiplier: 1,
+          burnDps: 5,
+          burnDuration: 3
+        },
+        {
+          id: 'lion',
+          name: '冰霜雄獅',
+          emoji: '🦁',
+          primaryColor: '#38bdf8',
+          glowHex: 0x38bdf8,
+          badgeBg: 'from-sky-400 to-blue-600',
+          traitBadge: '❄️ 急凍 攻-8',
+          desc: '冷氣急凍強化：對方攻 -8（8秒，最低留 10 傷）',
+          hpMultiplier: 1,
+          freezeReduction: 8,
+          freezeDuration: 8,
+          freezeMinDamage: 10
+        },
+        {
+          id: 'snake',
+          name: '劇毒巨蛇',
+          emoji: '🐍',
+          primaryColor: '#22c55e',
+          glowHex: 0x22c55e,
+          badgeBg: 'from-emerald-500 to-green-700',
+          traitBadge: '☠️ 劇毒 -2HP/s',
+          desc: '毒氣中毒強化：每秒 -2 HP，持續 11 秒',
+          hpMultiplier: 1,
+          poisonDps: 2,
+          poisonDuration: 11
+        },
+        {
+          id: 'unicorn',
+          name: '星光獨角獸',
+          emoji: '🦄',
+          primaryColor: '#c084fc',
+          glowHex: 0xc084fc,
+          badgeBg: 'from-purple-400 to-fuchsia-600',
+          traitBadge: '🛡️ 免疫異常',
+          desc: '免疫火／冰／毒持續效果，起始最大 HP -15%',
+          hpMultiplier: 0.85,
+          statusImmune: true
+        },
+        {
+          id: 'tiger',
+          name: '雷霆猛虎',
+          emoji: '🐯',
+          primaryColor: '#facc15',
+          glowHex: 0xfacc15,
+          badgeBg: 'from-amber-400 to-orange-500',
+          traitBadge: '⚡ 連擊攻 +2',
+          desc: '每多一次連擊，攻擊力額外 +2（可疊加）',
+          hpMultiplier: 1,
+          comboFlatAttack: 2
+        },
+        {
+          id: 'whale',
+          name: '滄海巨鯨',
+          emoji: '🐳',
+          primaryColor: '#2dd4bf',
+          glowHex: 0x2dd4bf,
+          badgeBg: 'from-teal-400 to-cyan-600',
+          traitBadge: '💧 血量 +20%',
+          desc: '起始最大血量 +20%，續航與回血上限更高',
+          hpMultiplier: 1.2
+        }
+      ];
+
+      const ATTACK_ELEMENTS = [
+        {
+          id: 'fire',
+          label: '噴火 🔥',
+          shortLabel: '噴火',
+          emoji: '🔥',
+          btnClass: 'from-orange-500 to-red-600 border-orange-300/80',
+          statusNote: '附灼燒：每秒 -3 HP (3秒)'
+        },
+        {
+          id: 'ice',
+          label: '冷氣 ❄️',
+          shortLabel: '冷氣',
+          emoji: '❄️',
+          btnClass: 'from-sky-500 to-blue-600 border-cyan-300/80',
+          statusNote: '附急凍：對方攻 -5 (8秒)'
+        },
+        {
+          id: 'poison',
+          label: '毒氣 ☠️',
+          shortLabel: '毒氣',
+          emoji: '☠️',
+          btnClass: 'from-emerald-600 to-purple-700 border-lime-300/80',
+          statusNote: '附中毒：每秒 -1 HP (11秒)'
+        },
+        {
+          id: 'heal',
+          label: '回血 💚',
+          shortLabel: '回血',
+          emoji: '💚',
+          btnClass: 'from-emerald-500 to-teal-600 border-emerald-300/80',
+          statusNote: '立即回復自身 HP（不受急凍影響）'
+        }
+      ];
+
+      // 內建 Crisp SVG 圖示庫
+      const ICONS = {
+        trophy: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+        rotateCcw: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>',
+        volume2: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+        volumeX: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>',
+        sparkles: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>',
+        zap: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+        checkCircle: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+        xCircle: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+        bookOpen: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+        swords: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" y1="14" x2="9" y2="18"/><line x1="7" y1="17" x2="4" y2="20"/><line x1="3" y1="19" x2="5" y2="21"/></svg>',
+        play: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
+        settings: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+        award: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>',
+        chevronRight: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+        eye: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+        shieldAlert: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+        clock: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+        check: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+        eraser: '<svg class="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>'
+      };
+
+      function iconHtml(name, cls = 'w-4 h-4') {
+        return `<span class="inline-block shrink-0 ${cls}">${ICONS[name] || ''}</span>`;
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // ============================================================================
+      // 2. 小精靈天賦計算與工具函式
+      // ============================================================================
+      function getSpiritById(id) {
+        return SPIRITS.find((s) => s.id === id) || SPIRITS[0];
+      }
+
+      function getSpiritMaxHp(baseHp, spirit) {
+        return Math.round(baseHp * (spirit?.hpMultiplier || 1));
+      }
+
+      function getComboAttackFlatBonus(spirit, combo) {
+        return (spirit?.comboFlatAttack || 0) * Math.max(0, combo || 0);
+      }
+
+      function calculateActionValue(pendingPower, spirit, elementId, statuses, combo) {
+        if (elementId === 'heal') {
+          return { finalValue: Math.round(pendingPower * 10) / 10, tigerBonus: 0 };
+        }
+        const tigerBonus = getComboAttackFlatBonus(spirit, combo);
+        let val = pendingPower + tigerBonus;
+        if (statuses?.freeze > 0) {
+          const reduction = statuses.freezeReduction || 5;
+          const minDamage = statuses.freezeMinDamage || 1;
+          val = Math.max(minDamage, val - reduction);
+        }
+        return {
+          finalValue: Math.round(val * 10) / 10,
+          tigerBonus
+        };
+      }
+
+      function getElementDisplayMeta(spirit, el) {
+        if (el.id === 'fire' && spirit?.id === 'dragon') {
+          return { note: '強化灼燒：每秒 -5 HP (3秒)', specialBadge: '🔥 灼燒強化' };
+        }
+        if (el.id === 'ice' && spirit?.id === 'lion') {
+          return { note: '強化急凍：攻 -8 (8秒，低保10傷)', specialBadge: '❄️ 急凍強化' };
+        }
+        if (el.id === 'poison' && spirit?.id === 'snake') {
+          return { note: '強化劇毒：每秒 -2 HP (11秒)', specialBadge: '☠️ 劇毒強化' };
+        }
+        return { note: el.statusNote, specialBadge: null };
+      }
+
+      function shuffleArray(arr) {
+        const copy = [...arr];
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+
+      function buildOptionSet(correct, d1, d2) {
+        const set = [String(correct)];
+        [String(d1), String(d2)].forEach((item) => {
+          if (!set.includes(item)) set.push(item);
+        });
+        let fallbackIdx = 1;
+        while (set.length < 3) {
+          const candidate = `${correct} (${fallbackIdx++})`;
+          if (!set.includes(candidate)) set.push(candidate);
+        }
+        return shuffleArray(set.slice(0, 3));
+      }
+
+      function formatHP(val) {
+        const rounded = Math.round(Math.max(0, val) * 10) / 10;
+        return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+      }
+
+      function formatClockTime(seconds) {
+        const s = Math.max(0, Math.floor(seconds));
+        const mm = String(Math.floor(s / 60)).padStart(2, '0');
+        const ss = String(s % 60).padStart(2, '0');
+        return `${mm}:${ss}`;
+      }
+
+      // 數學代數式 HTML 渲染器
+      function formatAlgebraLettersHTML(segment, highlightVars = true) {
+        const escaped = escapeHtml(segment);
+        if (!highlightVars) return escaped;
+        return escaped.replace(/\b([A-Za-z])\b/g, '<span class="italic text-amber-300 font-black px-0.5">$1</span>');
+      }
+
+      function renderMathHTML(text = '', { alignLeft = false, highlightVars = true } = {}) {
+        const str = String(text ?? '');
+        return `<span class="inline-flex flex-wrap items-center ${
+          alignLeft ? 'justify-start' : 'justify-center'
+        } gap-x-0.5"><span>${formatAlgebraLettersHTML(str, highlightVars)}</span></span>`;
+      }
+
+      // ============================================================================
+      // 3. Web Audio API 輕量音效合成器
+      // ============================================================================
+      const soundFX = {
+        enabled: true,
+        ctx: null,
+        _getCtx() {
+          if (!this.enabled || typeof window === 'undefined') return null;
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return null;
+            if (!this.ctx) this.ctx = new AudioCtx();
+            if (this.ctx.state === 'suspended') this.ctx.resume();
+            return this.ctx;
+          } catch {
+            return null;
+          }
+        },
+        _tone(freq, duration = 0.14, type = 'sine', gainVal = 0.12, delay = 0) {
+          const ctx = this._getCtx();
+          if (!ctx) return;
+          try {
+            const now = ctx.currentTime + delay;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(gainVal, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + duration);
+          } catch {
+            // 略過瀏覽器音訊自動播放限制
+          }
+        },
+        playCorrect() {
+          this._tone(523.25, 0.12, 'triangle', 0.14, 0);
+          this._tone(659.25, 0.12, 'triangle', 0.14, 0.08);
+          this._tone(783.99, 0.2, 'triangle', 0.16, 0.16);
+        },
+        playWrong() {
+          this._tone(240, 0.18, 'sawtooth', 0.1, 0);
+          this._tone(180, 0.24, 'sawtooth', 0.1, 0.12);
+        },
+        playAttack(elementId) {
+          if (elementId === 'heal') {
+            this._tone(440, 0.14, 'sine', 0.12, 0);
+            this._tone(554.37, 0.14, 'sine', 0.12, 0.09);
+            this._tone(659.25, 0.22, 'sine', 0.14, 0.18);
+            return;
+          }
+          if (elementId === 'ice') {
+            this._tone(880, 0.12, 'triangle', 0.1, 0);
+            this._tone(1174.66, 0.18, 'sine', 0.1, 0.07);
+            return;
+          }
+          if (elementId === 'poison') {
+            this._tone(310, 0.15, 'sawtooth', 0.08, 0);
+            this._tone(260, 0.22, 'triangle', 0.08, 0.09);
+            return;
+          }
+          this._tone(190, 0.16, 'sawtooth', 0.14, 0);
+          this._tone(130, 0.24, 'square', 0.1, 0.08);
+        },
+        playDotTick(kind) {
+          this._tone(kind === 'burn' ? 320 : 230, 0.09, 'triangle', 0.06, 0);
+        },
+        playTick() {
+          this._tone(880, 0.06, 'sine', 0.08, 0);
+        },
+        playVictory() {
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+            this._tone(f, 0.22, 'triangle', 0.15, idx * 0.11);
+          });
+        }
+      };
+
+      // ============================================================================
+      // 4. 題庫（維持原本四種模式設定，所有運算題目只保留加減法）
+      // ============================================================================
+      function createCircleQuestion({ category, tokens, explanation }) {
+        const normalizedTokens = tokens.map((t) =>
+          typeof t === 'string'
+            ? { text: t, isTarget: false, punct: /^[，。、？！：；,.?!]$/.test(t) }
+            : { text: t.text, isTarget: Boolean(t.isTarget), punct: Boolean(t.punct) }
+        );
+        const targets = normalizedTokens.filter((t) => t.isTarget).map((t) => t.text);
+        const prompt = normalizedTokens.map((t) => t.text).join(' ').replace(/\s+([，。、？！：；])/g, '$1');
+        return {
+          type: 'circle',
+          category,
+          prompt,
+          tokens: normalizedTokens,
+          correct: targets.length > 0 ? targets.join('、') : '沒有代數符號',
+          explanation
+        };
+      }
+
+      function buildCircleQuestionFromSpec({ s, sym, explanation }) {
+        const rawParts = s
+          .split(/([，。、？！：；]|\s+)/)
+          .map((part) => part.trim())
+          .filter(Boolean);
+
+        const tokens = rawParts.map((part) => {
+          const isPunct = /^[，。、？！：；]$/.test(part);
+          return {
+            text: part,
+            isTarget: !isPunct && sym.includes(part),
+            punct: isPunct
+          };
+        });
+
+        const defaultExplanation =
+          sym.length === 0
+            ? '這句中沒有代數符號，應直接按「沒有代數符號」提交。'
+            : `句中的「${sym.join('」、「')}」代表未知的數值，是代數符號；其餘的數字、單位（如 kg、m、cm、千克）、編號（如 1A、5A）、縮寫（如 GPS、P.E.）或人名都不是代數符號。`;
+
+        return createCircleQuestion({
+          category:
+            sym.length === 0
+              ? '認識代數符號（圈選・辨別陷阱）'
+              : sym.length > 1
+              ? '認識代數符號（圈選・多重未知數）'
+              : '認識代數符號（圈選代數符號）',
+          tokens,
+          explanation: explanation || defaultExplanation
+        });
+      }
+
+      // 30 題「圈選代數符號」專屬題庫
+      const CIRCLE_Q = [
+        { s: '雪櫃裏有蘋果 P 個', sym: ['P'] },
+        { s: '書包裏有鉛筆 x 支和擦擦 3 塊', sym: ['x'] },
+        { s: '貨架上有薯片 a 包，再放多 4 包', sym: ['a'] },
+        { s: '紙箱重 5 kg，箱內有書 b 本', sym: ['b'] },
+        { s: '巴士上有乘客 n 人', sym: ['n'] },
+        { s: '一根繩長 12 m，用去 y m', sym: ['y'] },
+        { s: '一盒蛋撻有 c 件，吃去 2 件', sym: ['c'] },
+        { s: '泳池裏有水 k 升，倒走 20 升', sym: ['k'] },
+        { s: '5A 班有學生 s 人', sym: ['s'] },
+        {
+          s: '米店有米 m 千克，賣出 3 千克',
+          sym: ['m'],
+          explanation: '句中已經寫出質量單位「千克」，因此「m」代表米的未知重量（千克數），是代數符號。'
+        },
+        { s: '果園有橙樹 f 棵和蘋果樹 9 棵', sym: ['f'] },
+        { s: '地圖上有 GPS 定位，車程 h 分鐘', sym: ['h'] },
+        { s: '1A 巴士上有乘客 q 人', sym: ['q'] },
+        { s: '小美買了 w 枝筆和 4 塊擦膠', sym: ['w'] },
+        { s: '雪櫃有橙 P 個和橙汁 8 盒', sym: ['P'] },
+        { s: '書架原有故事書 t 本，歸還 6 本', sym: ['t'] },
+        { s: '蛋糕切去 8 克，餘下重 d 克', sym: ['d'] },
+        { s: '桶裏有水 v 升，倒走 3 升後餘下水', sym: ['v'] },
+        { s: '兩個筆盒共有顏色筆 z 支', sym: ['z'] },
+        { s: '停車場有小巴 20 輛和汽車 j 輛', sym: ['j'] },
+        { s: 'P.E. 堂派出足球 e 個', sym: ['e'] },
+        { s: '紙袋裏有糖果 u 粒和曲奇 7 塊', sym: ['u'] },
+        { s: '果籃裏的蘋果共重 M 千克', sym: ['M'] },
+        { s: '貨車載貨 T 噸，卸下 4 噸', sym: ['T'] },
+        { s: '長方形長 L cm，寬 W cm', sym: ['L', 'W'] },
+        { s: '每支筆 a 元，每簿 b 元', sym: ['a', 'b'] },
+        { s: 'Mandy 有 n 個果和 5 塊餅', sym: ['n'] },
+        { s: '班際比賽得 x 分，再加 y 分', sym: ['x', 'y'] },
+        { s: '老師原有貼紙 g 張，派發了 12 張', sym: ['g'] },
+        { s: '遊艇上坐了 p 人，另有救生員 2 人', sym: ['p'] }
+      ];
+
+      const CIRCLE_QUESTIONS_POOL = CIRCLE_Q.map(buildCircleQuestionFromSpec);
+
+      // 7 題「認識代數符號」概念選擇題（純概念與加減代數式）
+      const SYMBOL_MCQ_POOL = [
+        {
+          category: '認識代數符號（代數符號）',
+          prompt: '「雪櫃裏有蘋果 P 個」，P 表示甚麼？',
+          correct: '蘋果的數目，是一個未知的數',
+          options: ['蘋果的數目，是一個未知的數', '蘋果的名稱', '雪櫃的型號'],
+          explanation: '英文字母「P」用來表示雪櫃裏蘋果的未知數目，是一個未知的數。'
+        },
+        {
+          category: '認識代數符號（代數符號）',
+          prompt: '一個未知道數值的數，稱為甚麼？',
+          correct: '未知數',
+          options: ['常數', '未知數', '小數'],
+          explanation: '在代數中，一個還未知道確實數值的數稱為「未知數」。'
+        },
+        {
+          category: '認識代數符號（代數符號）',
+          prompt: '用來代表未知數的英文字母稱為甚麼？',
+          correct: '代數符號',
+          options: ['代數符號', '運算符號', '度量單位'],
+          explanation: '用來代表未知數的英文字母（如 n、x、P 等）稱為「代數符號」。'
+        },
+        {
+          category: '認識代數符號（代數符號）',
+          prompt: '下列哪個字母不宜用作代數符號？',
+          correct: 'o',
+          options: ['n', 'x', 'o'],
+          explanation: '小寫字母「o」與數字「0」外形極為相似，容易混淆，因此不宜用作代數符號。'
+        },
+        {
+          category: '認識代數符號（代數符號）',
+          prompt: '「米舖有米 m 千克」，句中的 m 是代數符號嗎？',
+          correct: '是，它代表米的千克數',
+          options: ['是，它代表米的千克數', '不是，m 是質量單位', '不是，它是米舖的編號'],
+          explanation: '句中已經寫出質量單位「千克」，因此「m」代表米的未知重量（千克數），是代數符號。'
+        },
+        {
+          category: '認識代數符號（代數符號）',
+          prompt: '「1A 巴士」當中的 A 是代數符號嗎？',
+          correct: '不是，它是巴士路線編號',
+          options: ['是', '不是，它是巴士路線編號', '是，它代表座位數'],
+          explanation: '「1A」是巴士路線的編號，其中的「A」不代表未知的數值，因此不是代數符號。'
+        },
+        {
+          category: '認識代數符號（代數式）',
+          prompt: '下列哪個是代數式？',
+          correct: '12 － k',
+          options: ['5 ＋ 9', '12 － k', '18 － 7'],
+          explanation: '「12 － k」含有未知數（代數符號 k）和減號，所以是代數式；其餘兩項只含已知數。'
+        }
+      ];
+
+      // ── 20 以內加減題庫生成器（75% 以上題目不進位、不退位）──
+      const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+      const isNoCarryAdd = (a, b) => a % 10 + (b % 10) <= 9;
+      const isNoBorrowSub = (a, b) => a % 10 >= b % 10;
+      const NO_CARRY_CHANCE = 0.85;
+
+      function pickDistinctWrong(ans, candidates) {
+        const seen = new Set([ans]);
+        const out = [];
+        for (const raw of candidates) {
+          const v = Math.round(raw);
+          if (!Number.isFinite(v) || v < 0 || v > 40 || seen.has(v)) continue;
+          seen.add(v);
+          out.push(v);
+          if (out.length >= 2) break;
+        }
+        let extra = ans + 3;
+        while (out.length < 2) {
+          if (!seen.has(extra) && extra >= 0 && extra <= 40) {
+            seen.add(extra);
+            out.push(extra);
+          }
+          extra += 2;
+        }
+        return out;
+      }
+
+      function makeAddPair(wantNoCarry) {
+        let a = 2;
+        let b = 1;
+        for (let guard = 0; guard < 80; guard++) {
+          a = randInt(2, 18);
+          b = randInt(1, Math.max(1, 20 - a));
+          if (isNoCarryAdd(a, b) === wantNoCarry) return [a, b];
+        }
+        return [a, b];
+      }
+
+      function makeSubPair(wantNoBorrow) {
+        let a = 10;
+        let b = 4;
+        for (let guard = 0; guard < 80; guard++) {
+          a = randInt(5, 20);
+          b = randInt(1, a - 2);
+          if (isNoBorrowSub(a, b) === wantNoBorrow) return [a, b];
+        }
+        return [a, b];
+      }
+
+      const WORD_ADD = [
+        { text: (a, b) => `枝仔有 ${a} 粒糖果，媽媽再給他 ${b} 粒，現在共有多少粒？`, u: '粒' },
+        { text: (a, b) => `書架上有 ${a} 本故事書，老師又放上 ${b} 本，現在共有多少本？`, u: '本' },
+        { text: (a, b) => `遊樂場有 ${a} 個小朋友，後來又來了 ${b} 個，現在共有多少個？`, u: '個' },
+        { text: (a, b) => `小美有 ${a} 元，哥哥再給她 ${b} 元，現在共有多少元？`, u: '元' },
+        { text: (a, b) => `魚缸裡有 ${a} 條金魚，爸爸再買 ${b} 條，現在共有多少條？`, u: '條' },
+        { text: (a, b) => `偉明跑 ${a} 米，再跑 ${b} 米，一共跑了多少米？`, u: '米' }
+      ];
+
+      const WORD_SUB = [
+        { text: (a, b) => `盒裡原有 ${a} 塊餅乾，吃了 ${b} 塊，還餘多少塊？`, u: '塊' },
+        { text: (a, b) => `樹上有 ${a} 隻小鳥，飛走了 ${b} 隻，還餘多少隻？`, u: '隻' },
+        { text: (a, b) => `小華有 ${a} 元，買鉛筆用了 ${b} 元，還餘多少元？`, u: '元' },
+        { text: (a, b) => `貨架上有 ${a} 包薯片，賣出 ${b} 包，還餘多少包？`, u: '包' },
+        { text: (a, b) => `巴士上有 ${a} 名乘客，到站後下了 ${b} 人，車上還有乘客多少人？`, u: '人' },
+        { text: (a, b) => `一條絲帶長 ${a} 厘米，剪去 ${b} 厘米，還餘多少厘米？`, u: '厘米' }
+      ];
+
+      function buildCalcQuestion(kind, wantNoCarry) {
+        if (kind === 'add') {
+          const [a, b] = makeAddPair(wantNoCarry);
+          const ans = a + b;
+          const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, Math.abs(a - b), ans + 10, a + b - 2]);
+          return {
+            category: wantNoCarry ? '20 以內加法（不進位）' : '20 以內加法（進位）',
+            prompt: `${a} ＋ ${b} ＝ ?`,
+            correct: String(ans),
+            options: buildOptionSet(String(ans), String(wrongs[0]), String(wrongs[1])),
+            explanation: `${a} ＋ ${b} ＝ ${ans}。${
+              wantNoCarry ? '個位相加不足 10，不需要進位。' : '個位相加滿 10，要向十位進 1。'
+            }`
+          };
+        }
+        const [a, b] = makeSubPair(wantNoCarry);
+        const ans = a - b;
+        const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, a + b, Math.abs(ans - 10)]);
+        return {
+          category: wantNoCarry ? '20 以內減法（不退位）' : '20 以內減法（退位）',
+          prompt: `${a} － ${b} ＝ ?`,
+          correct: String(ans),
+          options: buildOptionSet(String(ans), String(wrongs[0]), String(wrongs[1])),
+          explanation: `${a} － ${b} ＝ ${ans}。${
+            wantNoCarry ? '個位夠減，不需要退位。' : '個位不夠減，要從十位退 1 當 10。'
+          }`
+        };
+      }
+
+      function buildWordQuestion(kind, wantNoCarry) {
+        if (kind === 'add') {
+          const [a, b] = makeAddPair(wantNoCarry);
+          const t = WORD_ADD[randInt(0, WORD_ADD.length - 1)];
+          const ans = a + b;
+          const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, Math.abs(a - b)]);
+          return {
+            category: wantNoCarry ? '加法應用題（不進位）' : '加法應用題（進位）',
+            prompt: t.text(a, b),
+            correct: `${ans} ${t.u}`,
+            options: buildOptionSet(`${ans} ${t.u}`, `${wrongs[0]} ${t.u}`, `${wrongs[1]} ${t.u}`),
+            explanation: `${a} ＋ ${b} ＝ ${ans}，所以答案是 ${ans} ${t.u}。`
+          };
+        }
+        const [a, b] = makeSubPair(wantNoCarry);
+        const t = WORD_SUB[randInt(0, WORD_SUB.length - 1)];
+        const ans = a - b;
+        const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, a + b]);
+        return {
+          category: wantNoCarry ? '減法應用題（不退位）' : '減法應用題（退位）',
+          prompt: t.text(a, b),
+          correct: `${ans} ${t.u}`,
+          options: buildOptionSet(`${ans} ${t.u}`, `${wrongs[0]} ${t.u}`, `${wrongs[1]} ${t.u}`),
+          explanation: `${a} － ${b} ＝ ${ans}，所以答案是 ${ans} ${t.u}。`
+        };
+      }
+
+      const WORD_CHAIN_ADD = [
+        { text: (a, b, c) => `枝仔有 ${a} 粒糖果，上午媽媽再給他 ${b} 粒，下午爸爸又給他 ${c} 粒，現在共有多少粒？`, u: '粒' },
+        { text: (a, b, c) => `書架上有 ${a} 本書，早上老師放上 ${b} 本，下午又放上 ${c} 本，現在共有多少本？`, u: '本' },
+        { text: (a, b, c) => `遊樂場有 ${a} 個小朋友，後來來了 ${b} 個，又來了 ${c} 個，現在共有多少個？`, u: '個' },
+        { text: (a, b, c) => `小美有 ${a} 元，哥哥給她 ${b} 元，姐姐又給她 ${c} 元，現在共有多少元？`, u: '元' }
+      ];
+
+      const WORD_CHAIN_SUB = [
+        { text: (a, b, c) => `盒裡原有 ${a} 塊餅乾，上午吃了 ${b} 塊，下午又吃了 ${c} 塊，還餘多少塊？`, u: '塊' },
+        { text: (a, b, c) => `樹上有 ${a} 隻小鳥，先飛走 ${b} 隻，又飛走 ${c} 隻，還餘多少隻？`, u: '隻' },
+        { text: (a, b, c) => `小華有 ${a} 元，買鉛筆用了 ${b} 元，買擦子又用了 ${c} 元，還餘多少元？`, u: '元' },
+        { text: (a, b, c) => `巴士上有 ${a} 名乘客，到站下了 ${b} 人，下一站又下了 ${c} 人，車上還有乘客多少人？`, u: '人' }
+      ];
+
+      function buildWordChainQuestion(kind, wantNoCarry) {
+        if (kind === 'add') {
+          let a = 3, b = 4, c = 2, ok = false;
+          for (let guard = 0; guard < 200 && !ok; guard++) {
+            a = randInt(1, 13);
+            b = randInt(1, Math.max(1, 18 - a));
+            c = randInt(1, Math.max(1, 20 - a - b));
+            ok = (isNoCarryAdd(a, b) && isNoCarryAdd(a + b, c)) === wantNoCarry;
+          }
+          const t = WORD_CHAIN_ADD[randInt(0, WORD_CHAIN_ADD.length - 1)];
+          const ans = a + b + c;
+          const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, a + b, b + c]);
+          return {
+            category: wantNoCarry ? '連加應用題（不進位）' : '連加應用題（進位）',
+            prompt: t.text(a, b, c),
+            correct: `${ans} ${t.u}`,
+            options: buildOptionSet(`${ans} ${t.u}`, `${wrongs[0]} ${t.u}`, `${wrongs[1]} ${t.u}`),
+            explanation: `${a} ＋ ${b} ＝ ${a + b}，${a + b} ＋ ${c} ＝ ${ans}，所以答案是 ${ans} ${t.u}。`
+          };
+        }
+        let a = 15, b = 4, c = 3, ok = false;
+        for (let guard = 0; guard < 200 && !ok; guard++) {
+          a = randInt(8, 20);
+          b = randInt(1, Math.max(1, a - 2));
+          c = randInt(1, Math.max(1, a - b - 1));
+          ok = (isNoBorrowSub(a, b) && isNoBorrowSub(a - b, c)) === wantNoCarry;
+        }
+        const t = WORD_CHAIN_SUB[randInt(0, WORD_CHAIN_SUB.length - 1)];
+        const ans = a - b - c;
+        const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, a - b, b + c]);
+        return {
+          category: wantNoCarry ? '連減應用題（不退位）' : '連減應用題（退位）',
+          prompt: t.text(a, b, c),
+          correct: `${ans} ${t.u}`,
+          options: buildOptionSet(`${ans} ${t.u}`, `${wrongs[0]} ${t.u}`, `${wrongs[1]} ${t.u}`),
+          explanation: `${a} － ${b} ＝ ${a - b}，${a - b} － ${c} ＝ ${ans}，所以答案是 ${ans} ${t.u}。`
+        };
+      }
+
+      function buildMissingQuestion(kind, wantNoCarry) {
+        if (kind === 'add') {
+          let a = 5;
+          let miss = 3;
+          for (let guard = 0; guard < 80; guard++) {
+            a = randInt(2, 15);
+            miss = randInt(1, Math.max(1, 20 - a));
+            if (isNoCarryAdd(a, miss) === wantNoCarry) break;
+          }
+          const sum = a + miss;
+          const wrongs = pickDistinctWrong(miss, [miss + 1, miss - 1, sum - a + 2, a]);
+          return {
+            category: wantNoCarry ? '加法括號題（不進位）' : '加法括號題（進位）',
+            prompt: `${a} 加上一個數等於 ${sum}，這個數是多少？`,
+            correct: String(miss),
+            options: buildOptionSet(String(miss), String(wrongs[0]), String(wrongs[1])),
+            explanation: `${sum} － ${a} ＝ ${miss}，所以缺的數是 ${miss}。`
+          };
+        }
+        const [a, b] = makeSubPair(wantNoCarry);
+        const ans = a - b;
+        const wrongs = pickDistinctWrong(b, [b + 1, b - 1, ans, a]);
+        return {
+          category: wantNoCarry ? '減法括號題（不退位）' : '減法括號題（退位）',
+          prompt: `${a} 減去一個數等於 ${ans}，這個數是多少？`,
+          correct: String(b),
+          options: buildOptionSet(String(b), String(wrongs[0]), String(wrongs[1])),
+          explanation: `${a} － ${ans} ＝ ${b}，所以缺的數是 ${b}。`
+        };
+      }
+
+      function buildChainQuestion(kind, wantNoCarry) {
+        if (kind === 'add') {
+          let a = 3, b = 4, c = 2, ok = false;
+          for (let guard = 0; guard < 200 && !ok; guard++) {
+            a = randInt(1, 14);
+            b = randInt(1, Math.max(1, 19 - a));
+            c = randInt(1, Math.max(1, 20 - a - b));
+            const step1NoCarry = isNoCarryAdd(a, b);
+            const step2NoCarry = isNoCarryAdd(a + b, c);
+            ok = (step1NoCarry && step2NoCarry) === wantNoCarry;
+          }
+          const ans = a + b + c;
+          const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, ans + 2, ans - 2, a + b, b + c]);
+          return {
+            category: wantNoCarry ? '連加（不進位）' : '連加（進位）',
+            prompt: `${a} ＋ ${b} ＋ ${c} ＝ ?`,
+            correct: String(ans),
+            options: buildOptionSet(String(ans), String(wrongs[0]), String(wrongs[1])),
+            explanation: `先算 ${a} ＋ ${b} ＝ ${a + b}，再算 ${a + b} ＋ ${c} ＝ ${ans}。${
+              wantNoCarry ? '每一步個位相加都不滿 10，不需要進位。' : '其中有一步個位相加滿 10，要向前進位。'
+            }`
+          };
+        }
+        let a = 15, b = 4, c = 3, ok = false;
+        for (let guard = 0; guard < 200 && !ok; guard++) {
+          a = randInt(8, 20);
+          b = randInt(1, Math.max(1, a - 2));
+          c = randInt(1, Math.max(1, a - b - 1));
+          const step1NoBorrow = isNoBorrowSub(a, b);
+          const step2NoBorrow = isNoBorrowSub(a - b, c);
+          ok = (step1NoBorrow && step2NoBorrow) === wantNoCarry;
+        }
+        const ans = a - b - c;
+        const wrongs = pickDistinctWrong(ans, [ans + 1, ans - 1, ans + 2, ans - 2, a - b, b + c]);
+        return {
+          category: wantNoCarry ? '連減（不退位）' : '連減（退位）',
+          prompt: `${a} － ${b} － ${c} ＝ ?`,
+          correct: String(ans),
+          options: buildOptionSet(String(ans), String(wrongs[0]), String(wrongs[1])),
+          explanation: `先算 ${a} － ${b} ＝ ${a - b}，再算 ${a - b} － ${c} ＝ ${ans}。${
+            wantNoCarry ? '每一步個位都夠減，不需要退位。' : '其中有一步個位不夠減，要從十位退 1。'
+          }`
+        };
+      }
+
+      function generateQuestionPool(count = 30, mode = 'mixed') {
+        const result = [];
+        for (let i = 0; i < count; i++) {
+          // 每個題池維持 85% 不進位／不退位，確保整場超過 75%
+          const wantNoCarry = Math.random() < NO_CARRY_CHANCE;
+          const kind = mode === 'add' ? 'add' : mode === 'sub' ? 'sub' : Math.random() < 0.5 ? 'add' : 'sub';
+          const roll = Math.random();
+          let base;
+          if (mode === 'word') {
+            base = roll < 0.75 ? buildWordQuestion(kind, wantNoCarry) : buildWordChainQuestion(kind, wantNoCarry);
+          } else if (roll < 0.42) {
+            base = buildCalcQuestion(kind, wantNoCarry);
+          } else if (roll < 0.72) {
+            base = buildChainQuestion(kind, wantNoCarry);
+          } else if (roll < 0.9) {
+            base = buildWordQuestion(kind, wantNoCarry);
+          } else {
+            base = buildMissingQuestion(kind, wantNoCarry);
+          }
+          result.push({
+            ...base,
+            id: `q-${i}-${Math.random().toString(36).slice(2, 7)}`,
+            options: shuffleArray(base.options)
+          });
+        }
+        return result;
+      }
+
+      // ============================================================================
+      // 5. Three.js 3D 混合 EMOJI 視覺對戰舞台管理器
+      // ============================================================================
+      let threeArenaController = null;
+
+      function destroyThreeArena() {
+        if (threeArenaController && typeof threeArenaController.dispose === 'function') {
+          threeArenaController.dispose();
+        }
+        threeArenaController = null;
+      }
+
+      function createEmojiTexture(THREE, emoji, glowColor = '#ffffff', flipX = false) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, 256, 256);
+
+        const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 118);
+        grad.addColorStop(0, `${glowColor}55`);
+        grad.addColorStop(0.65, `${glowColor}18`);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(128, 128, 118, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.translate(128, 138);
+        if (flipX) ctx.scale(-1, 1);
+        ctx.font = '148px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = 22;
+        ctx.fillText(emoji, 0, 0);
+        ctx.restore();
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.needsUpdate = true;
+        return texture;
+      }
+
+      function initThreeArena(container, p1Spirit, p2Spirit) {
+        destroyThreeArena();
+        if (!container) return;
+
+        if (!window.THREE) {
+          container.innerHTML = `
+            <div class="w-full h-full bg-gradient-to-b from-slate-900 via-indigo-950 to-slate-950 flex items-center justify-around px-6 relative overflow-hidden">
+              <div class="flex flex-col items-center animate-bounce">
+                <span class="text-7xl drop-shadow-2xl">${p1Spirit.emoji}</span>
+              </div>
+              <div class="text-indigo-300/60 font-black text-xl tracking-widest">VS</div>
+              <div class="flex flex-col items-center animate-bounce">
+                <span class="text-7xl drop-shadow-2xl">${p2Spirit.emoji}</span>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        const THREE = window.THREE;
+        let renderer;
+        let animationFrameId;
+
+        const disposeObject3D = (obj) => {
+          if (!obj) return;
+          obj.traverse((child) => {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material)) {
+                child.material.forEach((m) => {
+                  if (m.map) m.map.dispose();
+                  m.dispose();
+                });
+              } else {
+                if (child.material.map) child.material.map.dispose();
+                child.material.dispose();
+              }
+            }
+          });
+        };
+
+        try {
+          const width = container.clientWidth || 800;
+          const height = container.clientHeight || 280;
+
+          const scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(0x0b1120, 0.024);
+
+          const aspect = width / Math.max(1, height);
+          const getIdealRadius = (asp) => (asp >= 3.2 ? 8.8 : Math.min(13.2, 8.8 * (3.2 / Math.max(1.4, asp))));
+
+          const camera = new THREE.PerspectiveCamera(40, aspect, 0.1, 100);
+          const camOrbit = {
+            theta: 0,
+            phi: 0.18,
+            radius: getIdealRadius(aspect),
+            targetTheta: 0,
+            targetPhi: 0.18,
+            shake: 0
+          };
+
+          renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setSize(width, height);
+          container.innerHTML = '';
+          container.appendChild(renderer.domElement);
+
+          // 燈光
+          scene.add(new THREE.AmbientLight(0xdbeafe, 0.95));
+          const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
+          dirLight.position.set(5, 12, 8);
+          scene.add(dirLight);
+
+          const leftLight = new THREE.PointLight(p1Spirit.glowHex, 2.6, 16);
+          leftLight.position.set(-4.5, 2.4, 2.4);
+          scene.add(leftLight);
+
+          const rightLight = new THREE.PointLight(p2Spirit.glowHex, 2.6, 16);
+          rightLight.position.set(4.5, 2.4, 2.4);
+          scene.add(rightLight);
+
+          // 3D 魔法對戰舞台
+          const arenaGroup = new THREE.Group();
+          scene.add(arenaGroup);
+
+          const platform = new THREE.Mesh(
+            new THREE.CylinderGeometry(8.2, 8.9, 0.55, 56),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.35 })
+          );
+          platform.position.y = -2.05;
+          arenaGroup.add(platform);
+
+          const centerRing = new THREE.Mesh(
+            new THREE.RingGeometry(1.3, 1.58, 40),
+            new THREE.MeshBasicMaterial({ color: 0x6366f1, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+          );
+          centerRing.rotation.x = -Math.PI / 2;
+          centerRing.position.y = -1.75;
+          arenaGroup.add(centerRing);
+
+          const createPedestal = (xPos, hexColor) => {
+            const group = new THREE.Group();
+            group.position.set(xPos, -1.72, 0);
+
+            const baseMesh = new THREE.Mesh(
+              new THREE.CylinderGeometry(1.75, 2.0, 0.34, 32),
+              new THREE.MeshStandardMaterial({
+                color: 0x0f172a,
+                metalness: 0.7,
+                roughness: 0.25,
+                emissive: hexColor,
+                emissiveIntensity: 0.32
+              })
+            );
+            group.add(baseMesh);
+
+            const ring = new THREE.Mesh(
+              new THREE.TorusGeometry(1.9, 0.07, 12, 48),
+              new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.9 })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.21;
+            group.add(ring);
+
+            return { group, ring };
+          };
+
+          const leftPedestal = createPedestal(-4.5, p1Spirit.glowHex);
+          const rightPedestal = createPedestal(4.5, p2Spirit.glowHex);
+          arenaGroup.add(leftPedestal.group, rightPedestal.group);
+
+          // 動態星空粒子
+          const starGeo = new THREE.BufferGeometry();
+          const starCount = 150;
+          const starPositions = new Float32Array(starCount * 3);
+          for (let i = 0; i < starCount; i++) {
+            starPositions[i * 3] = (Math.random() - 0.5) * 32;
+            starPositions[i * 3 + 1] = Math.random() * 14 - 3;
+            starPositions[i * 3 + 2] = (Math.random() - 0.5) * 18 - 4;
+          }
+          starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+          const starField = new THREE.Points(
+            starGeo,
+            new THREE.PointsMaterial({ color: 0x93c5fd, size: 0.14, transparent: true, opacity: 0.75 })
+          );
+          scene.add(starField);
+
+          // 懸浮水晶
+          const crystals = [];
+          const crystalMat = new THREE.MeshStandardMaterial({
+            color: 0x818cf8,
+            emissive: 0x4f46e5,
+            emissiveIntensity: 0.5,
+            metalness: 0.8,
+            roughness: 0.15
+          });
+          [[-6.8, 1.5, -3.5], [6.8, 1.5, -3.5], [0, 3.2, -5.0]].forEach(([x, y, z], idx) => {
+            const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), crystalMat);
+            mesh.position.set(x, y, z);
+            mesh.userData = { baseY: y, phase: idx * 2.1 };
+            scene.add(mesh);
+            crystals.push(mesh);
+          });
+
+          // 建立 3D 精靈與持續異常狀態光環
+          const createSpiritActor = (xPos, spirit, flipX) => {
+            const group = new THREE.Group();
+            group.position.set(xPos, 0.28, 0);
+
+            const tex = createEmojiTexture(THREE, spirit.emoji, spirit.primaryColor, flipX);
+            const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+            const sprite = new THREE.Sprite(spriteMat);
+            sprite.scale.set(3.45, 3.45, 1);
+            group.add(sprite);
+
+            const halo = new THREE.Mesh(
+              new THREE.TorusGeometry(1.42, 0.045, 10, 36),
+              new THREE.MeshBasicMaterial({ color: spirit.glowHex, transparent: true, opacity: 0.5 })
+            );
+            halo.position.z = -0.35;
+            group.add(halo);
+
+            // 灼燒光環
+            const burnGroup = new THREE.Group();
+            burnGroup.visible = false;
+            const burnRing = new THREE.Mesh(
+              new THREE.TorusGeometry(1.65, 0.07, 10, 32),
+              new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.85 })
+            );
+            burnRing.rotation.x = Math.PI / 2;
+            burnRing.position.y = -1.1;
+            burnGroup.add(burnRing);
+            const burnSparks = [];
+            for (let i = 0; i < 6; i++) {
+              const sp = new THREE.Mesh(
+                new THREE.SphereGeometry(0.14, 8, 8),
+                new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xff6b00 : 0xfacc15, transparent: true, opacity: 0.9 })
+              );
+              sp.userData = { angle: (i / 6) * Math.PI * 2 };
+              burnGroup.add(sp);
+              burnSparks.push(sp);
+            }
+            group.add(burnGroup);
+
+            // 急凍光圈
+            const freezeGroup = new THREE.Group();
+            freezeGroup.visible = false;
+            const freezeRing = new THREE.Mesh(
+              new THREE.TorusGeometry(1.75, 0.08, 6, 6),
+              new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 })
+            );
+            freezeRing.rotation.x = Math.PI / 2;
+            freezeRing.position.y = -0.5;
+            freezeGroup.add(freezeRing);
+            const iceShards = [];
+            for (let i = 0; i < 4; i++) {
+              const shard = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.22, 0),
+                new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 })
+              );
+              shard.userData = { angle: (i / 4) * Math.PI * 2 };
+              freezeGroup.add(shard);
+              iceShards.push(shard);
+            }
+            group.add(freezeGroup);
+
+            // 中毒泡泡
+            const poisonGroup = new THREE.Group();
+            poisonGroup.visible = false;
+            const poisonBubbles = [];
+            for (let i = 0; i < 7; i++) {
+              const bub = new THREE.Mesh(
+                new THREE.SphereGeometry(0.16, 10, 10),
+                new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x22c55e : 0xa855f7, transparent: true, opacity: 0.8 })
+              );
+              bub.userData = { angle: (i / 7) * Math.PI * 2, offset: Math.random() * 2 };
+              poisonGroup.add(bub);
+              poisonBubbles.push(bub);
+            }
+            group.add(poisonGroup);
+
+            scene.add(group);
+            return {
+              group,
+              sprite,
+              spriteMat,
+              halo,
+              burnGroup,
+              burnSparks,
+              freezeGroup,
+              freezeRing,
+              iceShards,
+              poisonGroup,
+              poisonBubbles,
+              baseX: xPos,
+              baseY: 0.28,
+              lunge: 0,
+              hurtTimer: 0,
+              healTimer: 0
+            };
+          };
+
+          const p1Actor = createSpiritActor(-4.5, p1Spirit, true);
+          const p2Actor = createSpiritActor(4.5, p2Spirit, false);
+
+          const activeEffects = [];
+
+          const spawnAttackEffect = (attacker, element) => {
+            const fromActor = attacker === 'p1' ? p1Actor : p2Actor;
+            const toActor = attacker === 'p1' ? p2Actor : p1Actor;
+            const startX = fromActor.baseX + (attacker === 'p1' ? 1.1 : -1.1);
+            const endX = toActor.baseX;
+
+            if (element === 'heal') {
+              fromActor.healTimer = 1.0;
+              const group = new THREE.Group();
+              group.position.set(fromActor.baseX, -1.4, 0);
+
+              const particles = [];
+              const healEmojiTex = createEmojiTexture(THREE, '💚', '#34d399', false);
+              for (let i = 0; i < 16; i++) {
+                const isSprite = i % 4 === 0;
+                const mesh = isSprite
+                  ? new THREE.Sprite(new THREE.SpriteMaterial({ map: healEmojiTex, transparent: true }))
+                  : new THREE.Mesh(
+                      new THREE.OctahedronGeometry(0.16, 0),
+                      new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x34d399 : 0xfde047, transparent: true })
+                    );
+                if (isSprite) mesh.scale.set(0.65, 0.65, 1);
+                mesh.userData = { angle: (i / 16) * Math.PI * 2, radius: 1.2 + Math.random() * 0.5 };
+                group.add(mesh);
+                particles.push(mesh);
+              }
+
+              const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(1.4, 0.08, 12, 36),
+                new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.9 })
+              );
+              ring.rotation.x = Math.PI / 2;
+              group.add(ring);
+
+              scene.add(group);
+              activeEffects.push({ type: 'heal', group, particles, ring, progress: 0, duration: 1.0 });
+              return;
+            }
+
+            fromActor.lunge = 1.0;
+            const configMap = {
+              fire: { emoji: '🔥', color: 0xff5500, accent: 0xfacc15, glow: '#f97316', geo: 'sphere' },
+              ice: { emoji: '❄️', color: 0x38bdf8, accent: 0xe0f2fe, glow: '#38bdf8', geo: 'octa' },
+              poison: { emoji: '☠️', color: 0x22c55e, accent: 0xa855f7, glow: '#22c55e', geo: 'sphere' }
+            };
+            const cfg = configMap[element] || configMap.fire;
+            const projGroup = new THREE.Group();
+            projGroup.position.set(startX, 0.45, 0.4);
+
+            const emojiTex = createEmojiTexture(THREE, cfg.emoji, cfg.glow, false);
+            const coreSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTex, transparent: true }));
+            coreSprite.scale.set(1.85, 1.85, 1);
+            projGroup.add(coreSprite);
+
+            const trailNodes = [];
+            for (let i = 0; i < 16; i++) {
+              const geo =
+                cfg.geo === 'octa'
+                  ? new THREE.OctahedronGeometry(0.22 + Math.random() * 0.16, 0)
+                  : new THREE.SphereGeometry(0.2 + Math.random() * 0.18, 10, 10);
+              const mat = new THREE.MeshBasicMaterial({
+                color: i % 2 === 0 ? cfg.color : cfg.accent,
+                transparent: true,
+                opacity: 0.88
+              });
+              const node = new THREE.Mesh(geo, mat);
+              node.userData = {
+                offsetX: (Math.random() - 0.5) * 1.3,
+                offsetY: (Math.random() - 0.5) * 1.0,
+                offsetZ: (Math.random() - 0.5) * 0.9,
+                phase: Math.random() * Math.PI * 2
+              };
+              projGroup.add(node);
+              trailNodes.push(node);
+            }
+
+            const shockwaveRing = new THREE.Mesh(
+              new THREE.TorusGeometry(0.9, 0.09, 10, 36),
+              new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0 })
+            );
+            shockwaveRing.position.set(endX, 0.35, 0.3);
+            scene.add(shockwaveRing);
+
+            scene.add(projGroup);
+            activeEffects.push({
+              type: 'projectile',
+              group: projGroup,
+              coreSprite,
+              trailNodes,
+              shockwaveRing,
+              startX,
+              endX,
+              targetActor: toActor,
+              impacted: false,
+              progress: 0,
+              duration: 0.65,
+              burstTimer: 0
+            });
+          };
+
+          // 滑鼠與觸控拖曳旋轉 3D 鏡頭
+          let isDragging = false;
+          let prevX = 0;
+          let prevY = 0;
+
+          const onPointerDown = (cx, cy) => {
+            isDragging = true;
+            prevX = cx;
+            prevY = cy;
+          };
+          const onPointerMove = (cx, cy) => {
+            if (!isDragging) return;
+            const dx = cx - prevX;
+            const dy = cy - prevY;
+            prevX = cx;
+            prevY = cy;
+            camOrbit.targetTheta = Math.max(-0.95, Math.min(0.95, camOrbit.targetTheta - dx * 0.006));
+            camOrbit.targetPhi = Math.max(0.05, Math.min(0.75, camOrbit.targetPhi + dy * 0.005));
+          };
+          const onPointerUp = () => {
+            isDragging = false;
+          };
+
+          const domEl = renderer.domElement;
+          const handleMouseDown = (e) => onPointerDown(e.clientX, e.clientY);
+          const handleMouseMove = (e) => onPointerMove(e.clientX, e.clientY);
+          const handleMouseUp = () => onPointerUp();
+          const handleTouchStart = (e) => {
+            if (e.touches.length === 1) onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+          };
+          const handleTouchMove = (e) => {
+            if (e.touches.length === 1) onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+          };
+          const handleTouchEnd = () => onPointerUp();
+
+          domEl.addEventListener('mousedown', handleMouseDown);
+          window.addEventListener('mousemove', handleMouseMove);
+          window.addEventListener('mouseup', handleMouseUp);
+          domEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+          domEl.addEventListener('touchmove', handleTouchMove, { passive: true });
+          domEl.addEventListener('touchend', handleTouchEnd);
+
+          const handleResize = () => {
+            if (!container) return;
+            const w = container.clientWidth || 600;
+            const h = container.clientHeight || 280;
+            const newAspect = w / Math.max(1, h);
+            camera.aspect = newAspect;
+            camOrbit.radius = getIdealRadius(newAspect);
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+          };
+
+          let resizeObserver;
+          if (typeof ResizeObserver !== 'undefined') {
+            resizeObserver = new ResizeObserver(handleResize);
+            resizeObserver.observe(container);
+          }
+          window.addEventListener('resize', handleResize);
+
+          const clock = new THREE.Clock();
+          const animate = () => {
+            animationFrameId = requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.getElapsedTime();
+
+            camOrbit.theta += (camOrbit.targetTheta - camOrbit.theta) * 0.09;
+            camOrbit.phi += (camOrbit.targetPhi - camOrbit.phi) * 0.09;
+            camOrbit.shake = Math.max(0, camOrbit.shake - dt * 2.5);
+
+            const angleTheta = camOrbit.theta + Math.sin(t * 0.45) * 0.04;
+            const shakeX = (Math.random() - 0.5) * camOrbit.shake * 0.45;
+            const shakeY = (Math.random() - 0.5) * camOrbit.shake * 0.3;
+
+            camera.position.x = Math.sin(angleTheta) * camOrbit.radius + shakeX;
+            camera.position.z = Math.cos(angleTheta) * camOrbit.radius;
+            camera.position.y = Math.sin(camOrbit.phi) * camOrbit.radius * 0.9 + 1.2 + shakeY;
+            camera.lookAt(0, -0.1, 0);
+
+            centerRing.rotation.z = t * 0.4;
+            leftPedestal.ring.rotation.z = t * 0.8;
+            rightPedestal.ring.rotation.z = -t * 0.8;
+            starField.rotation.y = t * 0.03;
+            crystals.forEach((c) => {
+              c.rotation.y = t * 0.8 + c.userData.phase;
+              c.position.y = c.userData.baseY + Math.sin(t * 1.4 + c.userData.phase) * 0.28;
+            });
+
+            const updateActor = (actor, dirSign, phaseOffset, statuses) => {
+              actor.halo.rotation.z = t * 1.2 * dirSign;
+              actor.halo.rotation.y = Math.sin(t + phaseOffset) * 0.35;
+
+              if (actor.lunge > 0) actor.lunge = Math.max(0, actor.lunge - dt * 3.0);
+              const lungeOffset = Math.sin(actor.lunge * Math.PI) * 1.35 * dirSign;
+
+              let hurtShakeX = 0;
+              if (actor.hurtTimer > 0) {
+                actor.hurtTimer = Math.max(0, actor.hurtTimer - dt * 2.2);
+                hurtShakeX = Math.sin(t * 55) * 0.35 * actor.hurtTimer;
+                actor.spriteMat.color.setRGB(1, 1 - actor.hurtTimer * 0.7, 1 - actor.hurtTimer * 0.7);
+              } else if (actor.healTimer > 0) {
+                actor.healTimer = Math.max(0, actor.healTimer - dt * 1.5);
+                actor.spriteMat.color.setRGB(1 - actor.healTimer * 0.3, 1, 1 - actor.healTimer * 0.2);
+              } else if (statuses?.freeze > 0) {
+                actor.spriteMat.color.setRGB(0.75, 0.92, 1);
+              } else if (statuses?.poison > 0) {
+                actor.spriteMat.color.setRGB(0.85, 1, 0.8);
+              } else {
+                actor.spriteMat.color.setRGB(1, 1, 1);
+              }
+
+              actor.group.position.x = actor.baseX + lungeOffset + hurtShakeX;
+              actor.group.position.y = actor.baseY + Math.sin(t * 2.5 + phaseOffset) * 0.18;
+              const breath = 3.45 + Math.sin(t * 3.2 + phaseOffset) * 0.14;
+              actor.sprite.scale.set(breath, breath, 1);
+
+              actor.burnGroup.visible = (statuses?.burn || 0) > 0;
+              if (actor.burnGroup.visible) {
+                actor.burnSparks.forEach((sp, i) => {
+                  const a = sp.userData.angle + t * 3.2;
+                  const lift = ((t * 1.8 + i * 0.4) % 2.2) - 1.0;
+                  sp.position.set(Math.cos(a) * 1.45, lift, Math.sin(a) * 1.45);
+                });
+              }
+
+              actor.freezeGroup.visible = (statuses?.freeze || 0) > 0;
+              if (actor.freezeGroup.visible) {
+                actor.freezeRing.rotation.z = t * 1.5;
+                actor.iceShards.forEach((sh) => {
+                  const a = sh.userData.angle - t * 1.8;
+                  sh.position.set(Math.cos(a) * 1.75, -0.3 + Math.sin(t * 3 + a) * 0.25, Math.sin(a) * 1.75);
+                  sh.rotation.y = t * 2.5;
+                });
+              }
+
+              actor.poisonGroup.visible = (statuses?.poison || 0) > 0;
+              if (actor.poisonGroup.visible) {
+                actor.poisonBubbles.forEach((bub) => {
+                  const a = bub.userData.angle + t * 1.4;
+                  const rise = ((t * 1.2 + bub.userData.offset) % 2.4) - 1.1;
+                  bub.position.set(Math.cos(a) * 1.35, rise, Math.sin(a) * 1.35);
+                });
+              }
+            };
+
+            updateActor(p1Actor, 1, 0, appState.p1.statuses);
+            updateActor(p2Actor, -1, 1.8, appState.p2.statuses);
+
+            for (let i = activeEffects.length - 1; i >= 0; i--) {
+              const fx = activeEffects[i];
+              fx.progress += dt / fx.duration;
+
+              if (fx.type === 'heal') {
+                fx.particles.forEach((p, idx) => {
+                  const a = p.userData.angle + fx.progress * 5;
+                  const r = p.userData.radius * (1 - fx.progress * 0.45);
+                  p.position.set(Math.cos(a) * r, fx.progress * 3.6 + (idx % 3) * 0.3, Math.sin(a) * r);
+                  if (p.material) p.material.opacity = Math.max(0, 1 - fx.progress);
+                });
+                fx.ring.scale.setScalar(1 + fx.progress * 1.1);
+                fx.ring.position.y = fx.progress * 2.5;
+                fx.ring.material.opacity = Math.max(0, 0.9 * (1 - fx.progress));
+
+                if (fx.progress >= 1) {
+                  scene.remove(fx.group);
+                  disposeObject3D(fx.group);
+                  activeEffects.splice(i, 1);
+                }
+              } else if (fx.type === 'projectile') {
+                if (fx.progress < 1) {
+                  const p = fx.progress;
+                  const curX = fx.startX + (fx.endX - fx.startX) * p;
+                  const arcY = 0.45 + Math.sin(p * Math.PI) * 1.3;
+                  fx.group.position.set(curX, arcY, 0.5 + Math.sin(p * Math.PI) * 0.7);
+                  fx.coreSprite.scale.setScalar(1.8 + Math.sin(p * Math.PI) * 0.8);
+
+                  fx.trailNodes.forEach((node) => {
+                    const { offsetX, offsetY, offsetZ, phase } = node.userData;
+                    const dir = fx.endX > fx.startX ? -1 : 1;
+                    node.position.set(
+                      offsetX * 0.7 + dir * Math.abs(offsetX) * 0.9,
+                      offsetY + Math.sin(t * 14 + phase) * 0.25,
+                      offsetZ + Math.cos(t * 12 + phase) * 0.25
+                    );
+                    node.rotation.x += dt * 6;
+                    node.rotation.y += dt * 6;
+                  });
+                } else {
+                  if (!fx.impacted) {
+                    fx.impacted = true;
+                    fx.targetActor.hurtTimer = 1.0;
+                    camOrbit.shake = 0.9;
+                    if (fx.shockwaveRing) fx.shockwaveRing.material.opacity = 0.95;
+                  }
+                  fx.burstTimer += dt * 2.8;
+                  const b = fx.burstTimer;
+                  fx.coreSprite.scale.setScalar(2.4 + b * 2.2);
+                  fx.coreSprite.material.opacity = Math.max(0, 1 - b);
+                  if (fx.shockwaveRing) {
+                    fx.shockwaveRing.scale.setScalar(1 + b * 2.4);
+                    fx.shockwaveRing.material.opacity = Math.max(0, 0.95 * (1 - b));
+                  }
+                  fx.trailNodes.forEach((node) => {
+                    node.position.multiplyScalar(1 + dt * 5.0);
+                    node.material.opacity = Math.max(0, 1 - b);
+                  });
+                  if (b >= 1) {
+                    scene.remove(fx.group);
+                    disposeObject3D(fx.group);
+                    if (fx.shockwaveRing) {
+                      scene.remove(fx.shockwaveRing);
+                      disposeObject3D(fx.shockwaveRing);
+                    }
+                    activeEffects.splice(i, 1);
+                  }
+                }
+              }
+            }
+
+            renderer.render(scene, camera);
+          };
+
+          animate();
+
+          threeArenaController = {
+            spawnAttackEffect,
+            resetCamera: () => {
+              camOrbit.targetTheta = 0;
+              camOrbit.targetPhi = 0.18;
+            },
+            dispose: () => {
+              cancelAnimationFrame(animationFrameId);
+              domEl.removeEventListener('mousedown', handleMouseDown);
+              window.removeEventListener('mousemove', handleMouseMove);
+              window.removeEventListener('mouseup', handleMouseUp);
+              domEl.removeEventListener('touchstart', handleTouchStart);
+              domEl.removeEventListener('touchmove', handleTouchMove);
+              domEl.removeEventListener('touchend', handleTouchEnd);
+              window.removeEventListener('resize', handleResize);
+              resizeObserver?.disconnect();
+              disposeObject3D(scene);
+              renderer.dispose();
+            }
+          };
+        } catch (err) {
+          console.error('Three.js init error:', err);
+        }
+      }
+
+      // ============================================================================
+      // 6. 應用程式全域狀態與核心邏輯
+      // ============================================================================
+      function createInitialPlayerState(hpVal, qList) {
+        return {
+          hp: hpVal,
+          maxHp: hpVal,
+          score: 0,
+          combo: 0,
+          maxCombo: 0,
+          correctCount: 0,
+          answeredCount: 0,
+          statusDamageDealt: 0,
+          qIndex: 0,
+          questions: qList,
+          phase: 'question', // question | action | feedback
+          pendingPower: 20,
+          pendingBonusPct: 0,
+          lastFeedback: null,
+          mistakes: [],
+          statuses: { ...DEFAULT_STATUSES },
+          selectedIndices: [] // 圈選代數符號模式中目前畫圈的詞語索引
+        };
+      }
+
+      const appState = {
+        screen: 'lobby', // lobby | battle | gameover
+        totalQuestions: 30,
+        maxHp: 200,
+        gameDuration: 120, // 60 | 120 | 0
+        timeLeft: 120,
+        endReason: null, // ko | timeout | completed
+        questionMode: 'mixed', // mixed | symbol | expr | eval
+        soundOn: true,
+        p1SpiritId: 'dragon',
+        p2SpiritId: 'lion',
+        p1: createInitialPlayerState(200, []),
+        p2: createInitialPlayerState(200, []),
+        winner: null,
+        battleBanner: '雙方準備就緒！答對 20 以內加減題即可發動元素攻擊或回血！',
+        floatingHud: { p1: null, p2: null }
+      };
+
+      let battleIntervalId = null;
+      const feedbackTimers = { p1: null, p2: null };
+      const floatingTimers = { p1: null, p2: null };
+
+      function clearAllBattleTimers() {
+        if (battleIntervalId) {
+          clearInterval(battleIntervalId);
+          battleIntervalId = null;
+        }
+        if (feedbackTimers.p1) {
+          clearTimeout(feedbackTimers.p1);
+          feedbackTimers.p1 = null;
+        }
+        if (feedbackTimers.p2) {
+          clearTimeout(feedbackTimers.p2);
+          feedbackTimers.p2 = null;
+        }
+      }
+
+      function showFloatingTag(targetKey, text, isHeal = false) {
+        if (floatingTimers[targetKey]) clearTimeout(floatingTimers[targetKey]);
+        appState.floatingHud[targetKey] = { text, isHeal };
+        updateStatusOverlays();
+        floatingTimers[targetKey] = setTimeout(() => {
+          appState.floatingHud[targetKey] = null;
+          updateStatusOverlays();
+        }, 1350);
+      }
+
+      function startBattle() {
+        clearAllBattleTimers();
+        const p1Sp = getSpiritById(appState.p1SpiritId);
+        const p2Sp = getSpiritById(appState.p2SpiritId);
+        const q1 = generateQuestionPool(appState.totalQuestions, appState.questionMode);
+        const q2 = generateQuestionPool(appState.totalQuestions, appState.questionMode);
+
+        appState.p1 = createInitialPlayerState(getSpiritMaxHp(appState.maxHp, p1Sp), q1);
+        appState.p2 = createInitialPlayerState(getSpiritMaxHp(appState.maxHp, p2Sp), q2);
+        appState.timeLeft = appState.gameDuration;
+        appState.endReason = null;
+        appState.winner = null;
+        appState.floatingHud = { p1: null, p2: null };
+        appState.battleBanner =
+          appState.questionMode === 'add'
+            ? '加法對戰開始！20 以內加法與連加，小心個位滿 10 要進位！'
+            : appState.questionMode === 'sub'
+            ? '減法對戰開始！20 以內減法與連減，小心個位不夠減要退位！'
+            : appState.questionMode === 'word'
+            ? '應用題對戰開始！先看清是「增加」還是「減少」，再逐步列式計算！'
+            : '加減混合對戰開始！20 以內加減、連加連減，八成題目不需要進位退位！';
+
+        appState.screen = 'battle';
+        soundFX.playCorrect();
+        renderApp();
+
+        // 啟動每秒計時器（處理異常狀態 DOT 扣血與遊戲倒數計時）
+        battleIntervalId = setInterval(() => {
+          if (appState.screen !== 'battle' || appState.winner) return;
+
+          let hudDirty = false;
+          let statusDirty = false;
+          let p1FreezeChanged = false;
+          let p2FreezeChanged = false;
+
+          // 1) 結算灼燒、急凍、中毒持續狀態
+          const s1 = appState.p1.statuses;
+          const s2 = appState.p2.statuses;
+          const p1HasAny = s1.burn > 0 || s1.freeze > 0 || s1.poison > 0;
+          const p2HasAny = s2.burn > 0 || s2.freeze > 0 || s2.poison > 0;
+
+          if (p1HasAny || p2HasAny) {
+            const p1BurnDps = s1.burnDps || 3;
+            const p1PoisonDps = s1.poisonDps || 1;
+            const p2BurnDps = s2.burnDps || 3;
+            const p2PoisonDps = s2.poisonDps || 1;
+
+            const p1Dmg = (s1.burn > 0 ? p1BurnDps : 0) + (s1.poison > 0 ? p1PoisonDps : 0);
+            const p2Dmg = (s2.burn > 0 ? p2BurnDps : 0) + (s2.poison > 0 ? p2PoisonDps : 0);
+
+            const p1Tags = [];
+            if (s1.burn > 0) p1Tags.push(`-${p1BurnDps} 🔥`);
+            if (s1.poison > 0) p1Tags.push(`-${p1PoisonDps} ☠️`);
+
+            const p2Tags = [];
+            if (s2.burn > 0) p2Tags.push(`-${p2BurnDps} 🔥`);
+            if (s2.poison > 0) p2Tags.push(`-${p2PoisonDps} ☠️`);
+
+            if (p1HasAny || p2Dmg > 0) {
+              const prevFreeze = s1.freeze > 0;
+              const nextBurn = Math.max(0, s1.burn - 1);
+              const nextFreeze = Math.max(0, s1.freeze - 1);
+              const nextPoison = Math.max(0, s1.poison - 1);
+              appState.p1.hp = Math.max(0, Math.round((appState.p1.hp - p1Dmg) * 10) / 10);
+              appState.p1.statusDamageDealt += p2Dmg;
+              appState.p1.statuses = {
+                burn: nextBurn,
+                burnDps: nextBurn > 0 ? s1.burnDps : 3,
+                freeze: nextFreeze,
+                freezeReduction: nextFreeze > 0 ? s1.freezeReduction : 5,
+                freezeMinDamage: nextFreeze > 0 ? s1.freezeMinDamage : 1,
+                poison: nextPoison,
+                poisonDps: nextPoison > 0 ? s1.poisonDps : 1
+              };
+              if (prevFreeze !== (nextFreeze > 0)) p1FreezeChanged = true;
+              hudDirty = true;
+              statusDirty = true;
+            }
+
+            if (p2HasAny || p1Dmg > 0) {
+              const prevFreeze = s2.freeze > 0;
+              const nextBurn = Math.max(0, s2.burn - 1);
+              const nextFreeze = Math.max(0, s2.freeze - 1);
+              const nextPoison = Math.max(0, s2.poison - 1);
+              appState.p2.hp = Math.max(0, Math.round((appState.p2.hp - p2Dmg) * 10) / 10);
+              appState.p2.statusDamageDealt += p1Dmg;
+              appState.p2.statuses = {
+                burn: nextBurn,
+                burnDps: nextBurn > 0 ? s2.burnDps : 3,
+                freeze: nextFreeze,
+                freezeReduction: nextFreeze > 0 ? s2.freezeReduction : 5,
+                freezeMinDamage: nextFreeze > 0 ? s2.freezeMinDamage : 1,
+                poison: nextPoison,
+                poisonDps: nextPoison > 0 ? s2.poisonDps : 1
+              };
+              if (prevFreeze !== (nextFreeze > 0)) p2FreezeChanged = true;
+              hudDirty = true;
+              statusDirty = true;
+            }
+
+            if (p1Tags.length > 0) {
+              showFloatingTag('p1', p1Tags.join(' '), false);
+              soundFX.playDotTick(s1.burn > 0 ? 'burn' : 'poison');
+            }
+            if (p2Tags.length > 0) {
+              showFloatingTag('p2', p2Tags.join(' '), false);
+              if (p1Tags.length === 0) soundFX.playDotTick(s2.burn > 0 ? 'burn' : 'poison');
+            }
+          }
+
+          // 2) 遊戲時間倒數
+          if (appState.gameDuration > 0 && appState.timeLeft > 0) {
+            appState.timeLeft = Math.max(0, appState.timeLeft - 1);
+            if (appState.timeLeft > 0 && appState.timeLeft <= 10) soundFX.playTick();
+            hudDirty = true;
+          }
+
+          if (hudDirty) updateBattleTopHud();
+          if (statusDirty) updateStatusOverlays();
+          if (p1FreezeChanged) renderPlayerConsole('p1');
+          if (p2FreezeChanged) renderPlayerConsole('p2');
+
+          checkBattleEnd();
+        }, 1000);
+      }
+
+      function checkBattleEnd() {
+        if (appState.screen !== 'battle' || appState.winner) return false;
+
+        // 1) 任一方 HP 歸零 (KO)
+        if (appState.p1.hp <= 0 || appState.p2.hp <= 0) {
+          clearAllBattleTimers();
+          const result = appState.p1.hp <= 0 && appState.p2.hp <= 0 ? 'draw' : appState.p1.hp <= 0 ? 'p2' : 'p1';
+          appState.endReason = 'ko';
+          appState.winner = result;
+          appState.battleBanner =
+            result === 'p1'
+              ? '💥 玩家二 HP 歸零！玩家一（藍隊）獲得勝利！'
+              : result === 'p2'
+              ? '💥 玩家一 HP 歸零！玩家二（紅隊）獲得勝利！'
+              : '💥 雙方同時 HP 歸零！平手！';
+          soundFX.playVictory();
+          updateBattleTopHud();
+          updateBattleBanner();
+          renderWinnerModal();
+          return true;
+        }
+
+        // 2) 時間完結 -> HP 多者勝
+        if (appState.gameDuration > 0 && appState.timeLeft <= 0) {
+          clearAllBattleTimers();
+          let result = 'draw';
+          if (appState.p1.hp > appState.p2.hp) result = 'p1';
+          else if (appState.p2.hp > appState.p1.hp) result = 'p2';
+          appState.endReason = 'timeout';
+          appState.winner = result;
+          appState.battleBanner =
+            result === 'p1'
+              ? '⏰ 時間完結！玩家一（藍隊）剩餘 HP 較高獲勝！'
+              : result === 'p2'
+              ? '⏰ 時間完結！玩家二（紅隊）剩餘 HP 較高獲勝！'
+              : '⏰ 時間完結！雙方剩餘 HP 相同，平手！';
+          soundFX.playVictory();
+          updateBattleTopHud();
+          updateBattleBanner();
+          renderWinnerModal();
+          return true;
+        }
+
+        // 3) 雙方完成全部題目
+        const bothDone =
+          appState.p1.questions.length > 0 &&
+          appState.p2.questions.length > 0 &&
+          appState.p1.qIndex >= appState.p1.questions.length &&
+          appState.p2.qIndex >= appState.p2.questions.length;
+
+        if (bothDone) {
+          clearAllBattleTimers();
+          let result = 'draw';
+          if (appState.p1.hp > appState.p2.hp) result = 'p1';
+          else if (appState.p2.hp > appState.p1.hp) result = 'p2';
+          else if (appState.p1.score > appState.p2.score) result = 'p1';
+          else if (appState.p2.score > appState.p1.score) result = 'p2';
+          appState.endReason = 'completed';
+          appState.winner = result;
+          soundFX.playVictory();
+          updateBattleTopHud();
+          renderWinnerModal();
+          return true;
+        }
+
+        return false;
+      }
+
+      function processAnswerOutcome(playerKey, currentQ, isCorrect, chosenDisplay) {
+        const player = appState[playerKey];
+        const isP1 = playerKey === 'p1';
+
+        if (isCorrect) {
+          soundFX.playCorrect();
+          const nextCombo = player.combo + 1;
+          const bonusPct = nextCombo * 2;
+          const power = Math.round(20 * (1 + bonusPct / 100) * 10) / 10;
+
+          player.combo = nextCombo;
+          player.maxCombo = Math.max(player.maxCombo, nextCombo);
+          player.correctCount += 1;
+          player.answeredCount += 1;
+          player.score += Math.round(100 * (1 + bonusPct / 100));
+          player.phase = 'action';
+          player.pendingPower = power;
+          player.pendingBonusPct = bonusPct;
+
+          updateBattleTopHud();
+          renderPlayerConsole(playerKey);
+        } else {
+          soundFX.playWrong();
+          const playerLabel = isP1 ? '玩家一' : '玩家二';
+          showFloatingTag(playerKey, '答錯 -5 HP', false);
+          appState.battleBanner = `${playerLabel} 答錯了！自身 -5 HP，請留意畫面中的算式解析。`;
+
+          player.hp = Math.max(0, Math.round((player.hp - 5) * 10) / 10);
+          player.combo = 0;
+          player.answeredCount += 1;
+          player.phase = 'feedback';
+          player.lastFeedback = {
+            prompt: currentQ.prompt,
+            chosen: chosenDisplay,
+            correct: currentQ.correct,
+            explanation: currentQ.explanation
+          };
+          player.mistakes.push({
+            prompt: currentQ.prompt,
+            chosen: chosenDisplay,
+            correct: currentQ.correct,
+            explanation: currentQ.explanation
+          });
+
+          updateBattleTopHud();
+          updateBattleBanner();
+          renderPlayerConsole(playerKey);
+
+          if (!checkBattleEnd()) {
+            if (feedbackTimers[playerKey]) clearTimeout(feedbackTimers[playerKey]);
+            feedbackTimers[playerKey] = setTimeout(() => {
+              if (appState.screen === 'battle' && !appState.winner && player.phase === 'feedback') {
+                player.phase = 'question';
+                player.qIndex += 1;
+                player.selectedIndices = [];
+                updateBattleTopHud();
+                renderPlayerConsole(playerKey);
+                checkBattleEnd();
+              }
+            }, 3000);
+          }
+        }
+      }
+
+      function handleSelectAnswer(playerKey, optionIndex) {
+        if (appState.screen !== 'battle' || appState.winner) return;
+        const player = appState[playerKey];
+        const currentQ = player.questions[player.qIndex];
+        if (!currentQ || player.phase !== 'question') return;
+        const selectedOption = currentQ.options[optionIndex];
+        const isCorrect = String(selectedOption) === String(currentQ.correct);
+        processAnswerOutcome(playerKey, currentQ, isCorrect, String(selectedOption));
+      }
+
+      function handleToggleCircleToken(playerKey, tokenIndex) {
+        if (appState.screen !== 'battle' || appState.winner) return;
+        const player = appState[playerKey];
+        if (player.phase !== 'question') return;
+        const exists = player.selectedIndices.includes(tokenIndex);
+        player.selectedIndices = exists
+          ? player.selectedIndices.filter((i) => i !== tokenIndex)
+          : [...player.selectedIndices, tokenIndex].sort((a, b) => a - b);
+        renderPlayerConsole(playerKey);
+      }
+
+      function handleClearCircleTokens(playerKey) {
+        if (appState.screen !== 'battle' || appState.winner) return;
+        const player = appState[playerKey];
+        player.selectedIndices = [];
+        renderPlayerConsole(playerKey);
+      }
+
+      function handleSubmitCircle(playerKey) {
+        if (appState.screen !== 'battle' || appState.winner) return;
+        const player = appState[playerKey];
+        const currentQ = player.questions[player.qIndex];
+        if (!currentQ || currentQ.type !== 'circle' || player.phase !== 'question') return;
+
+        const targetIndices = currentQ.tokens
+          .map((tok, idx) => (tok.isTarget ? idx : -1))
+          .filter((idx) => idx !== -1);
+
+        const sortedSelected = [...player.selectedIndices].sort((a, b) => a - b);
+        const isCorrect =
+          sortedSelected.length === targetIndices.length &&
+          sortedSelected.every((val, i) => val === targetIndices[i]);
+
+        const chosenDisplay =
+          sortedSelected.length > 0
+            ? sortedSelected.map((idx) => currentQ.tokens[idx]?.text).join('、')
+            : '沒有代數符號';
+
+        processAnswerOutcome(playerKey, currentQ, isCorrect, chosenDisplay);
+      }
+
+      function handleContinueFeedback(playerKey) {
+        if (feedbackTimers[playerKey]) {
+          clearTimeout(feedbackTimers[playerKey]);
+          feedbackTimers[playerKey] = null;
+        }
+        const player = appState[playerKey];
+        if (player.phase === 'feedback') {
+          player.phase = 'question';
+          player.qIndex += 1;
+          player.selectedIndices = [];
+          updateBattleTopHud();
+          renderPlayerConsole(playerKey);
+          checkBattleEnd();
+        }
+      }
+
+      function handleSelectAction(playerKey, elementId) {
+        if (appState.screen !== 'battle' || appState.winner) return;
+        const isP1 = playerKey === 'p1';
+        const actor = isP1 ? appState.p1 : appState.p2;
+        const opponent = isP1 ? appState.p2 : appState.p1;
+        const oppKey = isP1 ? 'p2' : 'p1';
+        const actorSpirit = getSpiritById(isP1 ? appState.p1SpiritId : appState.p2SpiritId);
+        const oppSpirit = getSpiritById(isP1 ? appState.p2SpiritId : appState.p1SpiritId);
+
+        if (actor.phase !== 'action') return;
+
+        const actorLabel = isP1 ? '玩家一' : '玩家二';
+        const elInfo = ATTACK_ELEMENTS.find((e) => e.id === elementId);
+
+        soundFX.playAttack(elementId);
+        if (threeArenaController) threeArenaController.spawnAttackEffect(playerKey, elementId);
+
+        if (elementId === 'heal') {
+          const healAmount = actor.pendingPower;
+          actor.hp = Math.min(actor.maxHp, Math.round((actor.hp + healAmount) * 10) / 10);
+          actor.phase = 'question';
+          actor.qIndex += 1;
+          actor.selectedIndices = [];
+
+          showFloatingTag(playerKey, `💚 +${formatHP(healAmount)} HP`, true);
+          appState.battleBanner = `${actorLabel} 的 ${actorSpirit.name} 施展靈力回血，回復了 ${formatHP(healAmount)} HP！`;
+
+          updateBattleTopHud();
+          updateBattleBanner();
+          renderPlayerConsole(playerKey);
+          checkBattleEnd();
+          return;
+        }
+
+        const isFrozen = actor.statuses.freeze > 0;
+        const appliedFreezeReduction = actor.statuses.freezeReduction || 5;
+        const { finalValue: finalDamage, tigerBonus } = calculateActionValue(
+          actor.pendingPower,
+          actorSpirit,
+          elementId,
+          actor.statuses,
+          actor.combo
+        );
+        const oppImmune = Boolean(oppSpirit.statusImmune);
+
+        const burnDps = actorSpirit.burnDps || 3;
+        const burnDuration = actorSpirit.burnDuration || 3;
+        const freezeReduction = actorSpirit.freezeReduction || 5;
+        const freezeDuration = actorSpirit.freezeDuration || 8;
+        const freezeMinDamage = actorSpirit.freezeMinDamage || 1;
+        const poisonDps = actorSpirit.poisonDps || 1;
+        const poisonDuration = actorSpirit.poisonDuration || 11;
+
+        actor.phase = 'question';
+        actor.qIndex += 1;
+        actor.selectedIndices = [];
+
+        if (!oppImmune) {
+          if (elementId === 'fire') {
+            opponent.statuses.burn = burnDuration;
+            opponent.statuses.burnDps = burnDps;
+          }
+          if (elementId === 'ice') {
+            opponent.statuses.freeze = freezeDuration;
+            opponent.statuses.freezeReduction = freezeReduction;
+            opponent.statuses.freezeMinDamage = freezeMinDamage;
+          }
+          if (elementId === 'poison') {
+            opponent.statuses.poison = poisonDuration;
+            opponent.statuses.poisonDps = poisonDps;
+          }
+        }
+        opponent.hp = Math.max(0, Math.round((opponent.hp - finalDamage) * 10) / 10);
+
+        const statusMsg = oppImmune
+          ? `（${oppSpirit.name}🛡️免疫持續效果！）`
+          : elementId === 'fire'
+          ? `並附加灼燒(-${burnDps}HP/秒，${burnDuration}秒)`
+          : elementId === 'ice'
+          ? `並令對方急凍(攻-${freezeReduction}${freezeMinDamage > 1 ? `、低保${freezeMinDamage}傷` : ''}，${freezeDuration}秒)`
+          : `並附加中毒(-${poisonDps}HP/秒，${poisonDuration}秒)`;
+        const tigerHint = tigerBonus > 0 ? `（連擊攻+${tigerBonus}）` : '';
+        const freezeHint = isFrozen ? `（受急凍減攻-${appliedFreezeReduction}）` : '';
+
+        showFloatingTag(oppKey, `${elInfo?.emoji} -${formatHP(finalDamage)} HP${oppImmune ? ' 🛡️免疫異常' : ''}`, false);
+        appState.battleBanner = `${actorLabel} 的 ${actorSpirit.name} 使出${elInfo?.shortLabel}${tigerHint}命中 ${oppSpirit.name}，造成 ${formatHP(finalDamage)} 傷害${freezeHint}${statusMsg}`;
+
+        updateBattleTopHud();
+        updateStatusOverlays();
+        updateBattleBanner();
+        renderPlayerConsole(playerKey);
+        if (elementId === 'ice' && !oppImmune) {
+          renderPlayerConsole(oppKey);
+        }
+        checkBattleEnd();
+      }
+
+      // ============================================================================
+      // 7. HTML 視圖渲染器
+      // ============================================================================
+      function renderHeaderHTML() {
+        return `
+          <header class="w-full bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 border-b border-indigo-500/40 px-3 sm:px-5 py-2 flex items-center justify-between gap-3 shadow-lg z-20 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-slate-950 font-black text-lg shadow shrink-0">
+                🏫
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              ${
+                appState.screen === 'battle'
+                  ? `<button type="button" data-action="reset-cam" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200 flex items-center gap-1 transition cursor-pointer">
+                      ${iconHtml('eye', 'w-3.5 h-3.5 text-cyan-400')}
+                      <span class="hidden md:inline">重設3D視角</span>
+                    </button>`
+                  : ''
+              }
+              <button type="button" data-action="toggle-sound" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 transition cursor-pointer" title="${
+                appState.soundOn ? '關閉音效' : '開啟音效'
+              }">
+                ${
+                  appState.soundOn
+                    ? iconHtml('volume2', 'w-4 h-4 text-emerald-400')
+                    : iconHtml('volumeX', 'w-4 h-4 text-slate-400')
+                }
+              </button>
+              ${
+                appState.screen !== 'lobby'
+                  ? `<button type="button" data-action="go-lobby" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 border border-rose-400/40 text-xs font-bold text-rose-200 flex items-center gap-1 transition cursor-pointer">
+                      ${iconHtml('rotateCcw', 'w-3.5 h-3.5')}
+                      <span>返回大廳</span>
+                    </button>`
+                  : ''
+              }
+            </div>
+          </header>
+        `;
+      }
+
+      // 畫面 1：課堂對戰設定大廳（維持原本四種代數題型模式，全部只保留加減法）
+      function renderLobbyHTML() {
+        const sides = [
+          {
+            key: 'p1',
+            title: '玩家一（藍隊・左方）',
+            selectedId: appState.p1SpiritId,
+            borderClass: 'border-cyan-500/50',
+            titleClass: 'text-cyan-300',
+            activeCard: 'border-cyan-400 bg-cyan-500/20 shadow-cyan-500/20'
+          },
+          {
+            key: 'p2',
+            title: '玩家二（紅隊・右方）',
+            selectedId: appState.p2SpiritId,
+            borderClass: 'border-rose-500/50',
+            titleClass: 'text-rose-300',
+            activeCard: 'border-rose-400 bg-rose-500/20 shadow-rose-500/20'
+          }
+        ];
+
+        const spiritCardsHTML = sides
+          .map((side) => {
+            const buttons = SPIRITS.map((sp) => {
+              const isSelected = side.selectedId === sp.id;
+              const previewHp = getSpiritMaxHp(appState.maxHp, sp);
+              const hpBadgeCls =
+                sp.hpMultiplier > 1
+                  ? 'bg-emerald-500/25 text-emerald-300'
+                  : sp.hpMultiplier < 1
+                  ? 'bg-rose-500/25 text-rose-300'
+                  : 'bg-slate-800 text-slate-300';
+              return `
+                <button
+                  type="button"
+                  data-action="select-spirit"
+                  data-player="${side.key}"
+                  data-spirit="${sp.id}"
+                  class="p-3 rounded-xl border-2 text-left transition-all cursor-pointer active:scale-95 flex flex-col justify-between gap-1.5 ${
+                    isSelected
+                      ? `${side.activeCard} shadow-lg scale-[1.02]`
+                      : 'border-slate-700/80 bg-slate-950/70 hover:border-slate-500'
+                  }"
+                >
+                  <div>
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="text-3xl leading-none shrink-0">${sp.emoji}</span>
+                        <span class="font-black text-sm text-white truncate">${escapeHtml(sp.name)}</span>
+                      </div>
+                      <span class="text-[10px] font-black px-1.5 py-0.5 rounded shrink-0 ${hpBadgeCls}">
+                        ${formatHP(previewHp)} HP
+                      </span>
+                    </div>
+                    <div class="text-[11px] text-amber-200 font-bold leading-snug">${escapeHtml(sp.desc)}</div>
+                  </div>
+                </button>
+              `;
+            }).join('');
+
+            return `
+              <div class="bg-slate-900/90 border-2 ${side.borderClass} rounded-2xl p-4 shadow-xl flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                  <h2 class="text-lg sm:text-xl font-black ${side.titleClass}">${side.title}</h2>
+                  <span class="text-xs font-bold text-slate-400">點選代表小精靈</span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">${buttons}</div>
+              </div>
+            `;
+          })
+          .join('');
+
+        const modeDesc =
+          appState.questionMode === 'mixed'
+            ? '加減混合：直式計算、連加連減、生活應用題與括號題，數字全部在 20 以內'
+            : appState.questionMode === 'add'
+            ? '只出加法：含連加（如 3 ＋ 4 ＋ 2），全部答案在 20 以內，85% 題目不需要進位'
+            : appState.questionMode === 'sub'
+            ? '只出減法：含連減（如 17 － 4 － 3），全部被減數在 20 以內，85% 題目不需要退位'
+            : '生活情境應用題（商店、糖果、路程等），含連加連減情境，數字在 20 以內';
+
+        return `
+          <main class="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 flex flex-col gap-5">
+            <!-- 雙方小精靈挑選區 -->
+            <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${spiritCardsHTML}
+            </section>
+
+            <!-- 課堂對戰設定與元素技能說明 -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div class="lg:col-span-7 bg-slate-900/90 border border-indigo-500/40 rounded-2xl p-4 shadow-xl flex flex-col justify-between gap-4">
+                <div class="flex items-center gap-2 text-indigo-200 font-black text-base">
+                  ${iconHtml('settings', 'w-5 h-5 text-indigo-400')}
+                  <span>課堂對戰設定（20 以內加減法題庫）</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <!-- 每場遊戲時間 -->
+                  <div class="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
+                    <div class="text-xs font-bold text-slate-400 mb-2">每場遊戲時間（完時 HP 多者勝）</div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                      ${[
+                        { val: 60, label: '60秒' },
+                        { val: 120, label: '120秒' },
+                        { val: 0, label: '無限' }
+                      ]
+                        .map(
+                          (opt) => `
+                        <button type="button" data-action="set-duration" data-val="${opt.val}" class="py-2 rounded-lg text-xs font-black transition cursor-pointer ${
+                            appState.gameDuration === opt.val
+                              ? 'bg-amber-500 text-slate-950 shadow'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }">${opt.label}</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  <!-- 初始 HP -->
+                  <div class="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
+                    <div class="text-xs font-bold text-slate-400 mb-2">小精靈初始 HP</div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                      ${[150, 200, 300]
+                        .map(
+                          (val) => `
+                        <button type="button" data-action="set-hp" data-val="${val}" class="py-2 rounded-lg text-xs font-black transition cursor-pointer ${
+                            appState.maxHp === val
+                              ? 'bg-indigo-600 text-white shadow'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }">${val}</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  <!-- 每位學生題數 -->
+                  <div class="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
+                    <div class="text-xs font-bold text-slate-400 mb-2">每位學生題數</div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                      ${[20, 30, 40]
+                        .map(
+                          (val) => `
+                        <button type="button" data-action="set-questions" data-val="${val}" class="py-2 rounded-lg text-xs font-black transition cursor-pointer ${
+                            appState.totalQuestions === val
+                              ? 'bg-indigo-600 text-white shadow'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }">${val} 題</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  <!-- 20 以內加減題型模式 -->
+                  <div class="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
+                    <div class="text-xs font-bold text-slate-400 mb-2">題目模式（20 以內加減法）</div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                      ${[
+                        { id: 'mixed', label: '加減混合' },
+                        { id: 'add', label: '加法' },
+                        { id: 'sub', label: '減法' },
+                        { id: 'word', label: '應用題' }
+                      ]
+                        .map(
+                          (m) => `
+                        <button type="button" data-action="set-mode" data-val="${m.id}" class="py-2 px-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                            appState.questionMode === m.id
+                              ? m.id === 'symbol'
+                                ? 'bg-rose-500 text-white shadow'
+                                : 'bg-indigo-600 text-white shadow'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }">${m.label}</button>`
+                        )
+                        .join('')}
+                    </div>
+                    <div class="mt-1.5 text-[11px] text-indigo-300/90 font-semibold leading-tight">${modeDesc}</div>
+                  </div>
+                </div>
+
+                <!-- 開始對戰按鈕 -->
+                <button type="button" data-action="start-battle" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:brightness-110 active:scale-[0.99] text-slate-950 font-black text-lg sm:text-xl shadow-xl shadow-orange-500/25 flex items-center justify-center gap-2.5 transition cursor-pointer">
+                  ${iconHtml('swords', 'w-6 h-6')}
+                  <span>開始 3D 雙人精靈對戰！</span>
+                  ${iconHtml('play', 'w-5 h-5')}
+                </button>
+              </div>
+
+              <!-- 右側：元素技能與加減代數重點卡 -->
+              <div class="lg:col-span-5 bg-slate-900/90 border border-indigo-500/40 rounded-2xl p-4 shadow-xl flex flex-col justify-between gap-2.5">
+                <div class="flex items-center gap-2 text-amber-300 font-black text-base">
+                  ${iconHtml('sparkles', 'w-5 h-5')}
+                  <span>元素異常效果與 20 以內加減重點</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                  ${ATTACK_ELEMENTS.map(
+                    (el) => `
+                    <div class="bg-slate-950/75 border border-slate-800 rounded-xl p-2.5">
+                      <div class="font-black text-white text-sm mb-0.5">${el.label}</div>
+                      <div class="text-slate-300 leading-snug">${el.statusNote}</div>
+                    </div>`
+                  ).join('')}
+                </div>
+                <div class="bg-amber-500/10 border border-amber-400/40 rounded-xl p-2.5 text-xs text-amber-100 leading-relaxed">
+                  <span class="font-black text-amber-300">📌 溫馨提示：</span>
+                  答對基礎威力 20 HP（連對每次 +2%，答錯扣 5 HP）；龍🔥灼燒每秒 -5 HP（3秒）、蛇☠️中毒每秒 -2 HP（11秒）、獅❄️急凍攻 -8（8秒，最低留 10 傷）、虎🐯每連擊攻 +2 可疊加、鯨🐳最大血量 +20%、獨角獸🦄免疫火/冰/毒持續效果但最大 HP -15%。計算 20 以內加法時，個位相加滿 10 要進位（如 <span class="font-black text-white">8 ＋ 7 ＝ 15</span>）；減法個位不夠減要退位（如 <span class="font-black text-white">13 － 6 ＝ 7</span>）！
+                </div>
+              </div>
+            </section>
+          </main>
+        `;
+      }
+
+      // 頂部血條與後排大屏題目卡
+      function buildSpiritHudBarHTML(playerKey) {
+        const isLeft = playerKey === 'p1';
+        const label = isLeft ? '藍隊 P1' : '紅隊 P2';
+        const spirit = getSpiritById(isLeft ? appState.p1SpiritId : appState.p2SpiritId);
+        const st = appState[playerKey];
+        const safeMaxHp = st.maxHp || 200;
+        const ratio = Math.max(0, Math.min(1, st.hp / safeMaxHp));
+        const tigerFlatBonus = getComboAttackFlatBonus(spirit, st.combo);
+        const isFinished = st.qIndex >= appState.totalQuestions;
+        const currentQ = st.questions[st.qIndex];
+
+        const barColor =
+          ratio > 0.5
+            ? 'from-emerald-400 to-green-500'
+            : ratio > 0.25
+            ? 'from-amber-400 to-orange-500'
+            : 'from-rose-500 to-red-600';
+
+        const cardAccent = isLeft
+          ? 'border-cyan-400/75 bg-gradient-to-br from-slate-900 via-cyan-950/50 to-slate-950 shadow-cyan-500/15'
+          : 'border-rose-400/75 bg-gradient-to-br from-slate-900 via-rose-950/50 to-slate-950 shadow-rose-500/15';
+
+        const badgeAccent = isLeft
+          ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/50'
+          : 'bg-rose-500/25 text-rose-200 border-rose-400/50';
+
+        let questionBoxInner = '';
+        if (isFinished) {
+          questionBoxInner = `<div class="text-center font-black text-amber-300 text-sm sm:text-base">🏆 已完成全部 ${appState.totalQuestions} 題！</div>`;
+        } else if (st.phase === 'feedback') {
+          questionBoxInner = `
+            <div class="flex items-start gap-1.5 min-w-0 w-full">
+              <span class="px-1.5 py-0.5 rounded-md bg-rose-500/30 border border-rose-400/60 text-rose-200 text-[10px] sm:text-[11px] font-black shrink-0 leading-tight">
+                ❌ 第 ${st.qIndex + 1} 題（-5 HP）
+              </span>
+              <div class="min-w-0 flex-1 line-clamp-2 text-xs sm:text-sm font-bold text-slate-200 leading-tight break-words">
+                ${renderMathHTML(st.lastFeedback?.prompt, { alignLeft: true, highlightVars: false })}
+              </div>
+            </div>
+          `;
+        } else {
+          const catText = currentQ?.category || '';
+          questionBoxInner = `
+            <div class="flex items-start gap-1.5 min-w-0 w-full">
+              <div class="flex flex-col items-start gap-0.5 shrink-0">
+                <span class="px-1.5 py-0.5 rounded-md border text-[10px] sm:text-[11px] font-black leading-tight ${badgeAccent}">
+                  第 ${st.qIndex + 1} 題
+                </span>
+                <span class="text-[9px] sm:text-[10px] font-bold text-amber-300/90 leading-tight max-w-[86px] truncate">${escapeHtml(catText)}</span>
+              </div>
+              <div class="min-w-0 flex-1 line-clamp-2 text-xs sm:text-sm lg:text-base font-black text-white leading-tight tracking-wide drop-shadow break-words">
+                ${renderMathHTML(currentQ?.prompt, { alignLeft: true, highlightVars: false })}
+              </div>
+              ${
+                st.phase === 'action'
+                  ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300/70 text-emerald-200 text-[10px] sm:text-[11px] font-black animate-pulse shrink-0 leading-tight">✅ 選技能</span>`
+                  : ''
+              }
+            </div>
+          `;
+        }
+
+        return `
+          <div class="w-full h-full flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+            <div class="w-full shrink-0 h-[54px] sm:h-[58px] rounded-xl border-2 px-2.5 sm:px-3 py-1 shadow-lg flex flex-col justify-center gap-0 overflow-hidden ${cardAccent}">
+              ${questionBoxInner}
+            </div>
+            <div class="w-full shrink-0">
+              <div class="flex items-center gap-2 mb-1 ${isLeft ? 'flex-row' : 'flex-row-reverse'}">
+                <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br ${spirit.badgeBg} flex items-center justify-center text-lg sm:text-xl shadow border border-white/30 shrink-0">
+                  ${spirit.emoji}
+                </div>
+                <div class="min-w-0 flex-1 flex items-center justify-between gap-2 ${isLeft ? 'flex-row' : 'flex-row-reverse'}">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="font-black text-white text-xs sm:text-sm truncate">${label} · ${escapeHtml(spirit.name)}</span>
+                    ${
+                      spirit.statusImmune
+                        ? '<span class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-purple-500/30 border border-purple-300/60 text-purple-200 text-[10px] font-black shrink-0">🛡️免疫異常</span>'
+                        : ''
+                    }
+                  </div>
+                  <div class="flex items-center gap-1.5 text-xs sm:text-sm font-black shrink-0">
+                    <span class="text-white">${formatHP(st.hp)} / ${formatHP(safeMaxHp)} HP</span>
+                    ${
+                      st.combo > 0
+                        ? `<span class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] sm:text-xs font-black">+${st.combo * 2}%${
+                            tigerFlatBonus > 0 ? ` 攻+${tigerFlatBonus}` : ''
+                          }</span>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              </div>
+              <div class="h-3.5 w-full bg-slate-900 rounded-full p-0.5 border border-white/25 shadow-inner overflow-hidden">
+                <div class="h-full rounded-full bg-gradient-to-r ${barColor} transition-all duration-300 ease-out ${
+                  isLeft ? '' : 'ml-auto'
+                }" style="width: ${ratio * 100}%"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function buildCenterTimerHTML() {
+        if (appState.gameDuration > 0) {
+          const cls =
+            appState.timeLeft <= 10
+              ? 'bg-rose-600/95 border-rose-200 text-white animate-pulse'
+              : appState.timeLeft <= 20
+              ? 'bg-amber-500/95 border-amber-200 text-slate-950'
+              : 'bg-slate-900 border-amber-400/70 text-amber-300';
+          return `
+            <div class="px-3 sm:px-4 py-1.5 rounded-2xl border-2 font-black text-sm sm:text-lg lg:text-2xl tracking-wider shadow-xl flex items-center gap-1.5 ${cls}">
+              ${iconHtml('clock', 'w-4 h-4 sm:w-5 sm:h-5')}
+              <span>${formatClockTime(appState.timeLeft)}</span>
+            </div>
+            <span class="hidden sm:inline text-[11px] font-bold text-indigo-300/85 tracking-wider">對戰中</span>
+          `;
+        }
+        return `
+          <div class="px-3 py-1.5 rounded-2xl bg-slate-900 border-2 border-amber-400/60 text-amber-300 font-black text-xs sm:text-sm tracking-widest shadow-lg text-center">
+            ⚔️ VS
+            <div class="text-[10px] text-amber-200/80">∞ 無限</div>
+          </div>
+          <span class="hidden sm:inline text-[11px] font-bold text-indigo-300/85 tracking-wider">對戰中</span>
+        `;
+      }
+
+      function buildStatusOverlayHTML(playerKey) {
+        const isLeft = playerKey === 'p1';
+        const statuses = appState[playerKey].statuses;
+        const floatingTag = appState.floatingHud[playerKey];
+        const burnDps = statuses.burnDps || 3;
+        const freezeReduction = statuses.freezeReduction || 5;
+        const freezeMinDamage = statuses.freezeMinDamage || 1;
+        const poisonDps = statuses.poisonDps || 1;
+
+        return `
+          <div class="flex flex-wrap gap-1 ${isLeft ? 'justify-start' : 'justify-end'}">
+            ${
+              statuses.burn > 0
+                ? `<span class="px-2 py-0.5 rounded-full bg-orange-600/90 border border-orange-300/80 text-white text-[10px] sm:text-xs font-black shadow animate-pulse">🔥 灼燒 -${burnDps}HP/s (${statuses.burn}s)</span>`
+                : ''
+            }
+            ${
+              statuses.freeze > 0
+                ? `<span class="px-2 py-0.5 rounded-full bg-sky-600/90 border border-cyan-200/80 text-white text-[10px] sm:text-xs font-black shadow">❄️ 急凍 攻-${freezeReduction}${
+                    freezeMinDamage > 1 ? `(低保${freezeMinDamage})` : ''
+                  } (${statuses.freeze}s)</span>`
+                : ''
+            }
+            ${
+              statuses.poison > 0
+                ? `<span class="px-2 py-0.5 rounded-full bg-emerald-700/90 border border-lime-300/80 text-white text-[10px] sm:text-xs font-black shadow animate-pulse">☠️ 中毒 -${poisonDps}HP/s (${statuses.poison}s)</span>`
+                : ''
+            }
+          </div>
+          ${
+            floatingTag
+              ? `<div class="inline-block px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black shadow-lg border animate-bounce ${
+                  floatingTag.isHeal
+                    ? 'bg-emerald-500/95 text-white border-emerald-200'
+                    : 'bg-rose-600/95 text-white border-rose-200'
+                }">${escapeHtml(floatingTag.text)}</div>`
+              : ''
+          }
+        `;
+      }
+
+      // 單側學生大型輕觸屏作答面板
+      function buildPlayerConsoleHTML(playerKey) {
+        const isP1 = playerKey === 'p1';
+        const label = isP1 ? '玩家一（藍隊・左方）' : '玩家二（紅隊・右方）';
+        const spirit = getSpiritById(isP1 ? appState.p1SpiritId : appState.p2SpiritId);
+        const state = appState[playerKey];
+        const totalQuestions = appState.totalQuestions;
+        const currentQ = state.questions[state.qIndex];
+        const isFinishedQuestions = state.qIndex >= state.questions.length;
+        const isFrozen = state.statuses.freeze > 0;
+        const isCircleQuestion = currentQ?.type === 'circle';
+        const hasLongOptions = Boolean(currentQ?.options?.some((opt) => String(opt).length > 14));
+
+        const nextBasePower = Math.round(20 * (1 + (state.combo + 1) * 0.02) * 10) / 10;
+        const nextPowerPreview = Math.round((nextBasePower + getComboAttackFlatBonus(spirit, state.combo + 1)) * 10) / 10;
+        const currentTigerFlat = getComboAttackFlatBonus(spirit, state.combo);
+        const freezeReduction = state.statuses.freezeReduction || 5;
+        const freezeMinDamage = state.statuses.freezeMinDamage || 1;
+
+        const accentBorder = isP1 ? 'border-cyan-500/60' : 'border-rose-500/60';
+        const headerGrad = isP1
+          ? 'from-cyan-600/35 via-blue-600/20 to-slate-900/70'
+          : 'from-rose-600/35 via-orange-600/20 to-slate-900/70';
+        const pillColor = isP1
+          ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40'
+          : 'bg-rose-500/20 text-rose-200 border-rose-400/40';
+
+        let bodyHTML = '';
+
+        if (isFinishedQuestions) {
+          bodyHTML = `
+            <div class="flex-1 flex flex-col items-center justify-center text-center gap-2 py-4">
+              ${iconHtml('award', 'w-11 h-11 text-amber-400')}
+              <div class="text-lg font-bold text-white">已完成全部 ${totalQuestions} 題！</div>
+              <p class="text-slate-300 text-sm">正在等待對手完成對戰或分出勝負...</p>
+            </div>
+          `;
+        } else if (state.phase === 'action') {
+          const actionBtns = ATTACK_ELEMENTS.map((el) => {
+            const isHeal = el.id === 'heal';
+            const { finalValue: displayVal, tigerBonus } = calculateActionValue(
+              state.pendingPower,
+              spirit,
+              el.id,
+              state.statuses,
+              state.combo
+            );
+            const { note, specialBadge } = getElementDisplayMeta(spirit, el);
+            const topBadge = specialBadge || (!isHeal && tigerBonus > 0 ? `🐯 攻+${tigerBonus}` : null);
+            return `
+              <button
+                type="button"
+                data-action="select-element"
+                data-player="${playerKey}"
+                data-element="${el.id}"
+                class="relative flex flex-col items-center justify-center p-2 rounded-2xl bg-gradient-to-br ${el.btnClass} border-2 text-white shadow-lg active:scale-95 hover:brightness-110 transition-all cursor-pointer text-center ${
+                  topBadge ? 'ring-2 ring-amber-300' : ''
+                }"
+              >
+                ${
+                  topBadge
+                    ? `<span class="absolute -top-2 right-1.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow">${escapeHtml(
+                        topBadge
+                      )}</span>`
+                    : ''
+                }
+                <div class="font-black text-base sm:text-lg tracking-wide drop-shadow">${el.label}</div>
+                <div class="text-xs font-black bg-black/30 px-2 py-0.5 rounded-full mt-1">
+                  ${isHeal ? `+${formatHP(displayVal)} HP` : `-${formatHP(displayVal)} HP`}
+                </div>
+                <div class="text-[10px] sm:text-[11px] font-bold text-white/95 mt-1 leading-tight">
+                  ${escapeHtml(note)}
+                </div>
+              </button>
+            `;
+          }).join('');
+
+          bodyHTML = `
+            <div class="flex-1 flex flex-col justify-between gap-2.5 min-h-0">
+              <div class="bg-emerald-500/15 border border-emerald-400/50 rounded-xl px-3 py-2 text-center shrink-0">
+                <div class="flex flex-wrap items-center justify-center gap-2 text-emerald-300 font-black text-sm sm:text-base">
+                  <span class="inline-flex items-center gap-1">
+                    ${iconHtml('checkCircle', 'w-5 h-5')}
+                    答對了！請選擇元素行動
+                  </span>
+                  <span class="text-xs sm:text-sm text-emerald-100 font-bold">
+                    基礎威力 <span class="font-black text-amber-300">${formatHP(state.pendingPower)} HP</span> (+${state.pendingBonusPct}%)
+                    ${
+                      currentTigerFlat > 0
+                        ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-400/25 border border-amber-300/60 text-amber-200 font-black">🐯 連擊攻 +${currentTigerFlat}</span>`
+                        : ''
+                    }
+                  </span>
+                </div>
+                ${
+                  isFrozen
+                    ? `<div class="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/30 border border-cyan-300/60 text-cyan-100 text-xs font-bold">
+                        ${iconHtml('shieldAlert', 'w-3.5 h-3.5 text-cyan-300')}
+                        急凍減攻 -${freezeReduction}：所有攻擊減少 ${freezeReduction} HP${
+                        freezeMinDamage > 1 ? `（最低保留 ${freezeMinDamage} 點傷害）` : ''
+                      }（回血不受影響）
+                      </div>`
+                    : ''
+                }
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1 min-h-0">${actionBtns}</div>
+            </div>
+          `;
+        } else if (state.phase === 'feedback') {
+          bodyHTML = `
+            <div class="flex-1 flex flex-col justify-between gap-2.5 min-h-0">
+              <div class="bg-rose-500/15 border-2 border-rose-400/50 rounded-2xl p-3 flex-1 flex flex-col justify-center">
+                <div class="flex items-center gap-2 text-rose-300 font-black text-sm sm:text-base mb-1.5">
+                  ${iconHtml('xCircle', 'w-5 h-5')}
+                  <span>答錯！自身 -5 HP（連對歸零）</span>
+                </div>
+                <div class="bg-slate-950/70 rounded-xl p-2.5 border border-slate-700/80 space-y-1.5">
+                  <div class="text-sm text-slate-300">
+                    正確答案：
+                    <span class="ml-2 inline-block px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-black text-base sm:text-lg">
+                      ${renderMathHTML(state.lastFeedback?.correct)}
+                    </span>
+                  </div>
+                  <div class="text-xs sm:text-sm text-amber-100/95 leading-snug flex items-start gap-1.5">
+                    ${iconHtml('bookOpen', 'w-4 h-4 text-amber-400 mt-0.5')}
+                    <span>${escapeHtml(state.lastFeedback?.explanation)}</span>
+                  </div>
+                </div>
+              </div>
+              <button type="button" data-action="continue-feedback" data-player="${playerKey}" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 hover:brightness-110 border border-indigo-300/40 text-white font-black text-base shadow-lg active:scale-95 transition flex items-center justify-center gap-1.5 shrink-0 cursor-pointer">
+                下一題 ${iconHtml('chevronRight', 'w-5 h-5')}
+              </button>
+            </div>
+          `;
+        } else if (isCircleQuestion) {
+          const tokensHTML = currentQ.tokens
+            .map((tok, idx) => {
+              if (tok.punct) {
+                return `<span class="text-lg sm:text-xl font-black text-slate-300 select-none">${escapeHtml(tok.text)}</span>`;
+              }
+              const isCircled = state.selectedIndices.includes(idx);
+              const isShortSymbol = /^[A-Za-z0-9.-]+$/.test(tok.text);
+              return `
+                <button
+                  type="button"
+                  data-action="toggle-circle"
+                  data-player="${playerKey}"
+                  data-idx="${idx}"
+                  class="relative transition-all duration-150 font-black text-base sm:text-lg lg:text-xl cursor-pointer active:scale-95 ${
+                    isShortSymbol ? 'min-w-[40px] px-2 py-0.5' : 'px-2 py-0.5'
+                  } ${
+                    isCircled
+                      ? 'rounded-full ring-4 ring-rose-500 bg-rose-500/20 text-amber-200 shadow-lg shadow-rose-500/30 scale-105'
+                      : 'rounded-xl bg-slate-800/75 hover:bg-slate-700/80 text-white border border-slate-600/60'
+                  }"
+                >${escapeHtml(tok.text)}</button>
+              `;
+            })
+            .join('');
+
+          bodyHTML = `
+            <div class="flex-1 flex flex-col justify-between gap-2 min-h-0">
+              <div class="shrink-0 min-h-[76px] bg-slate-950/90 border border-indigo-400/40 rounded-2xl px-3 py-2 flex flex-col justify-center gap-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold">
+                    ${iconHtml('sparkles', 'w-3.5 h-3.5')}
+                    ${escapeHtml(currentQ.category)}
+                  </div>
+                  <span class="text-[11px] sm:text-xs text-slate-300 font-bold">
+                    👆 點擊句子中「所有代數符號」畫圈（如沒有可直接按確認）
+                  </span>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 py-0.5 leading-relaxed">
+                  ${tokensHTML}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-12 gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-action="clear-circle"
+                  data-player="${playerKey}"
+                  ${state.selectedIndices.length === 0 ? 'disabled' : ''}
+                  class="col-span-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border-2 border-slate-600 text-slate-200 font-black text-sm flex items-center justify-center gap-1.5 active:scale-95 transition cursor-pointer"
+                >
+                  ${iconHtml('eraser', 'w-4 h-4')}
+                  重選
+                </button>
+                <button
+                  type="button"
+                  data-action="submit-circle"
+                  data-player="${playerKey}"
+                  class="col-span-8 py-2 rounded-xl border-2 text-white font-black text-sm sm:text-base shadow-lg flex items-center justify-center gap-2 active:scale-95 transition cursor-pointer ${
+                    isP1
+                      ? 'bg-gradient-to-r from-cyan-500 to-blue-600 border-cyan-300/70 hover:brightness-110'
+                      : 'bg-gradient-to-r from-rose-500 to-orange-600 border-rose-300/70 hover:brightness-110'
+                  }"
+                >
+                  ${iconHtml('check', 'w-4 h-4')}
+                  <span>${
+                    state.selectedIndices.length > 0
+                      ? `確認圈選（已圈 ${state.selectedIndices.length} 個）`
+                      : '確認提交（沒有代數符號）'
+                  }</span>
+                </button>
+              </div>
+            </div>
+          `;
+        } else {
+          const optionLetters = ['A', 'B', 'C'];
+          const optionsHTML = currentQ.options
+            .map(
+              (opt, idx) => `
+              <button
+                type="button"
+                data-action="select-answer"
+                data-player="${playerKey}"
+                data-opt-idx="${idx}"
+                class="relative flex ${
+                  hasLongOptions
+                    ? 'flex-row items-center justify-start gap-2 min-h-[36px] px-2.5 py-1 text-left'
+                    : 'flex-col items-center justify-center min-h-[54px] sm:min-h-[64px] px-2 py-1.5 text-center'
+                } rounded-xl bg-gradient-to-b ${
+                  isP1
+                    ? 'from-slate-800 to-slate-800/90 hover:from-cyan-700/85 hover:to-blue-800/90 border-cyan-500/50 hover:border-cyan-300'
+                    : 'from-slate-800 to-slate-800/90 hover:from-rose-700/85 hover:to-orange-800/90 border-rose-500/50 hover:border-rose-300'
+                } border-2 shadow-lg active:scale-95 transition-all cursor-pointer"
+              >
+                <span class="${
+                  hasLongOptions ? 'shrink-0' : 'absolute top-1 left-1.5'
+                } text-[11px] font-black w-5 h-5 rounded flex items-center justify-center ${
+                  isP1 ? 'bg-cyan-500/25 text-cyan-200' : 'bg-rose-500/25 text-rose-200'
+                }">
+                  ${optionLetters[idx]}
+                </span>
+                <div class="font-black text-white ${
+                  hasLongOptions ? 'text-xs sm:text-sm leading-snug' : 'text-sm sm:text-base lg:text-lg pt-1.5'
+                }">
+                  ${renderMathHTML(opt, { alignLeft: hasLongOptions })}
+                </div>
+              </button>
+            `
+            )
+            .join('');
+
+          bodyHTML = `
+            <div class="flex-1 flex flex-col justify-between gap-2 min-h-0">
+              <div class="shrink-0 min-h-[68px] sm:min-h-[76px] bg-slate-950/90 border border-indigo-400/40 rounded-xl px-3.5 py-2 flex flex-col justify-center">
+                <div class="inline-flex items-center gap-1.5 self-start px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[11px] font-bold mb-1">
+                  ${iconHtml('sparkles', 'w-3 h-3')}
+                  ${escapeHtml(currentQ.category)}
+                </div>
+                <div class="text-sm sm:text-base lg:text-lg font-black text-white leading-snug break-words">
+                  ${renderMathHTML(currentQ.prompt)}
+                </div>
+              </div>
+              <div class="grid ${hasLongOptions ? 'grid-cols-1 gap-1.5' : 'grid-cols-3 gap-2'} shrink-0">
+                ${optionsHTML}
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="flex flex-col h-full bg-slate-900/90 backdrop-blur-md border-2 ${accentBorder} rounded-2xl overflow-hidden shadow-2xl select-none touch-manipulation">
+            <!-- 學生操作面板頂部 -->
+            <div class="px-3 py-1.5 bg-gradient-to-r ${headerGrad} border-b border-slate-700/70 flex items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-xl sm:text-2xl leading-none">${spirit.emoji}</span>
+                <div class="truncate">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-black text-sm sm:text-base ${isP1 ? 'text-cyan-300' : 'text-rose-300'}">${label}</span>
+                    <span class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-[10px] font-black">
+                      ${escapeHtml(spirit.traitBadge)}
+                    </span>
+                  </div>
+                  <div class="text-xs text-slate-300 flex items-center gap-2">
+                    <span>得分 <span class="text-amber-300 font-bold">${state.score}</span></span>
+                    <span>預覽攻力 <span class="text-emerald-300 font-bold">${formatHP(nextPowerPreview)}</span></span>
+                    ${
+                      isFrozen
+                        ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/30 border border-cyan-300/60 text-cyan-200 font-black animate-pulse">❄️ 急凍中 -${freezeReduction}</span>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${
+                  state.combo > 0
+                    ? `<div class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold flex items-center gap-1">
+                        ${iconHtml('zap', 'w-3 h-3 text-amber-400')}
+                        連對 ${state.combo} (+${state.combo * 2}%${currentTigerFlat > 0 ? ` 攻+${currentTigerFlat}` : ''})
+                      </div>`
+                    : ''
+                }
+                <div class="px-2.5 py-0.5 rounded-full border text-xs font-bold ${pillColor}">
+                  第 ${Math.min(state.qIndex + 1, totalQuestions)} / ${totalQuestions} 題
+                </div>
+              </div>
+            </div>
+
+            <!-- 主互動內容區 -->
+            <div class="flex-1 p-2 sm:p-2.5 flex flex-col justify-between overflow-y-auto gap-2 min-h-0">
+              ${bodyHTML}
+            </div>
+          </div>
+        `;
+      }
+
+      // 局部 DOM 更新函式（防止倒數計時與 DOT 刷新打斷學生圈選或點擊狀態）
+      function updateBattleTopHud() {
+        const p1HudEl = document.getElementById('hud-p1');
+        const p2HudEl = document.getElementById('hud-p2');
+        const timerEl = document.getElementById('hud-timer');
+        if (p1HudEl) p1HudEl.innerHTML = buildSpiritHudBarHTML('p1');
+        if (p2HudEl) p2HudEl.innerHTML = buildSpiritHudBarHTML('p2');
+        if (timerEl) timerEl.innerHTML = buildCenterTimerHTML();
+      }
+
+      function updateStatusOverlays() {
+        const p1Ov = document.getElementById('status-overlay-p1');
+        const p2Ov = document.getElementById('status-overlay-p2');
+        if (p1Ov) p1Ov.innerHTML = buildStatusOverlayHTML('p1');
+        if (p2Ov) p2Ov.innerHTML = buildStatusOverlayHTML('p2');
+      }
+
+      function updateBattleBanner() {
+        const bannerEl = document.getElementById('battle-banner-text');
+        if (bannerEl) bannerEl.textContent = appState.battleBanner;
+      }
+
+      function renderPlayerConsole(playerKey) {
+        const el = document.getElementById(`console-${playerKey}`);
+        if (el) el.innerHTML = buildPlayerConsoleHTML(playerKey);
+      }
+
+      function renderWinnerModal() {
+        const slot = document.getElementById('winner-modal-slot');
+        if (!slot || !appState.winner) return;
+
+        const winner = appState.winner;
+        const p1Spirit = getSpiritById(appState.p1SpiritId);
+        const p2Spirit = getSpiritById(appState.p2SpiritId);
+
+        const borderCls =
+          winner === 'p1'
+            ? 'border-cyan-400 shadow-cyan-500/30'
+            : winner === 'p2'
+            ? 'border-rose-400 shadow-rose-500/30'
+            : 'border-amber-400 shadow-amber-500/30';
+
+        const reasonBadge =
+          appState.endReason === 'ko'
+            ? '💥 一方 HP 歸零・對戰結束！'
+            : appState.endReason === 'timeout'
+            ? `⏰ 時間完結（${appState.gameDuration} 秒）・HP 多者勝！`
+            : '🏁 雙方已完成全部題目！';
+
+        const spiritVisual =
+          winner === 'draw'
+            ? `<div class="flex items-center gap-2 text-5xl sm:text-6xl"><span>${p1Spirit.emoji}</span><span class="text-2xl font-black text-amber-300">🤝</span><span>${p2Spirit.emoji}</span></div>`
+            : `<span class="text-6xl sm:text-7xl drop-shadow-2xl">${winner === 'p1' ? p1Spirit.emoji : p2Spirit.emoji}</span>`;
+
+        const titleColor =
+          winner === 'p1' ? 'text-cyan-300' : winner === 'p2' ? 'text-rose-300' : 'text-amber-300';
+
+        const titleText =
+          winner === 'p1'
+            ? '玩家一（藍隊）獲勝！'
+            : winner === 'p2'
+            ? '玩家二（紅隊）獲勝！'
+            : '雙方勢均力敵・平手！';
+
+        const subText =
+          winner === 'p1'
+            ? `恭喜左方藍隊的「${p1Spirit.name}」贏得這場心算精靈對決！`
+            : winner === 'p2'
+            ? `恭喜右方紅隊的「${p2Spirit.name}」贏得這場心算精靈對決！`
+            : '雙方剩餘血量相同，表現同樣出色！';
+
+        const cardsHTML = [
+          {
+            key: 'p1',
+            name: '玩家一（藍隊）',
+            sp: p1Spirit,
+            st: appState.p1,
+            highlight: 'border-cyan-400 bg-cyan-500/15',
+            textColor: 'text-cyan-300'
+          },
+          {
+            key: 'p2',
+            name: '玩家二（紅隊）',
+            sp: p2Spirit,
+            st: appState.p2,
+            highlight: 'border-rose-400 bg-rose-500/15',
+            textColor: 'text-rose-300'
+          }
+        ]
+          .map((side) => {
+            const isWin = winner === side.key;
+            return `
+              <div class="rounded-2xl border-2 p-3 sm:p-4 transition ${
+                isWin ? `${side.highlight} shadow-lg scale-[1.02]` : 'border-slate-700 bg-slate-900/80 opacity-85'
+              }">
+                <div class="flex items-center justify-center gap-1.5 mb-1">
+                  <span class="text-2xl">${side.sp.emoji}</span>
+                  <span class="font-black text-sm sm:text-base ${side.textColor}">${side.name}</span>
+                  ${
+                    isWin
+                      ? '<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">👑 勝方</span>'
+                      : ''
+                  }
+                </div>
+                <div class="text-xl sm:text-2xl font-black text-white">
+                  剩餘 ${formatHP(side.st.hp)} / ${formatHP(side.st.maxHp)} HP
+                </div>
+                <div class="text-xs font-bold text-slate-300 mt-0.5">
+                  得分 ${side.st.score} · 答對 ${side.st.correctCount}/${side.st.answeredCount} 題
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        slot.innerHTML = `
+          <div class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <div class="w-full max-w-2xl rounded-3xl border-4 p-6 sm:p-8 text-center shadow-2xl bg-gradient-to-b from-slate-900 via-indigo-950/95 to-slate-950 ${borderCls}">
+              <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-amber-200 font-black text-xs sm:text-sm mb-4">
+                ${reasonBadge}
+              </div>
+              <div class="flex items-center justify-center gap-4 mb-3">
+                ${iconHtml('trophy', 'w-12 h-12 sm:w-16 sm:h-16 text-amber-400 animate-bounce')}
+                ${spiritVisual}
+              </div>
+              <h2 class="text-3xl sm:text-5xl font-black tracking-wide mb-2 drop-shadow ${titleColor}">${titleText}</h2>
+              <p class="text-sm sm:text-base font-bold text-indigo-200 mb-5">${escapeHtml(subText)}</p>
+              <div class="grid grid-cols-2 gap-3 mb-6">${cardsHTML}</div>
+              <div class="flex flex-wrap items-center justify-center gap-3">
+                <button type="button" data-action="go-gameover" class="px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:brightness-110 text-white font-black text-base sm:text-lg shadow-xl active:scale-95 transition flex items-center gap-2 cursor-pointer">
+                  ${iconHtml('bookOpen', 'w-5 h-5')}
+                  查看詳細戰績與錯題重溫
+                </button>
+                <button type="button" data-action="start-battle" class="px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-base sm:text-lg shadow-xl active:scale-95 transition flex items-center gap-2 cursor-pointer">
+                  ${iconHtml('rotateCcw', 'w-5 h-5')}
+                  再戰一局
+                </button>
+                <button type="button" data-action="go-lobby" class="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-base active:scale-95 transition cursor-pointer">
+                  返回大廳
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // 畫面 2：三等分大屏對戰骨架
+      function renderBattleHTML() {
+        return `
+          <main class="flex-1 w-full max-w-[1920px] mx-auto p-2 sm:p-2.5 flex flex-col gap-2 min-h-0 overflow-x-hidden">
+            <!-- 第一等分（上）：頂部雙人題目與血條區（後排學生清晰觀看，不 Highlight 答案） -->
+            <section class="w-full xl:flex-[0.5] min-h-[104px] xl:min-h-0 rounded-2xl bg-slate-950/95 border-2 border-indigo-500/45 px-2.5 sm:px-3 py-1.5 shadow-xl flex items-stretch justify-between gap-2 sm:gap-3 z-10">
+              <div id="hud-p1" class="flex-1 min-w-0">${buildSpiritHudBarHTML('p1')}</div>
+              <div id="hud-timer" class="shrink-0 flex flex-col items-center justify-center gap-1 px-0.5 sm:px-2">${buildCenterTimerHTML()}</div>
+              <div id="hud-p2" class="flex-1 min-w-0">${buildSpiritHudBarHTML('p2')}</div>
+            </section>
+
+            <!-- 第二等分（中）：全寬 3D 混合 EMOJI 精靈打鬥舞台 -->
+            <section class="relative w-full h-[33vh] min-h-[230px] xl:h-auto xl:flex-[1] xl:min-h-[240px] rounded-2xl overflow-hidden border-2 border-amber-400/50 bg-gradient-to-b from-slate-900 via-indigo-950/60 to-slate-950 shadow-2xl shadow-indigo-500/20">
+              <div id="three-arena-container" class="w-full h-full select-none cursor-grab active:cursor-grabbing"></div>
+
+              <!-- 舞台左上與右上：異常狀態倒數與扣血／回血浮動數字 -->
+              <div class="pointer-events-none absolute top-2.5 inset-x-3 flex items-start justify-between gap-4 z-10">
+                <div id="status-overlay-p1" class="pointer-events-none flex flex-col gap-1 max-w-[44%] items-start">${buildStatusOverlayHTML('p1')}</div>
+                <div id="status-overlay-p2" class="pointer-events-none flex flex-col gap-1 max-w-[44%] items-end">${buildStatusOverlayHTML('p2')}</div>
+              </div>
+
+              <!-- 舞台底部即時戰況播報條 -->
+              <div class="pointer-events-none absolute bottom-2 inset-x-3 flex justify-center z-10">
+                <div id="battle-banner-text" class="px-4 py-1 rounded-full bg-slate-950/85 border border-indigo-400/45 backdrop-blur text-xs sm:text-sm font-bold text-indigo-100 shadow-lg text-center max-w-3xl truncate">
+                  ${escapeHtml(appState.battleBanner)}
+                </div>
+              </div>
+            </section>
+
+            <!-- 第三等分（下）：左右 50% / 50% 雙人獨立題目與行動面板 -->
+            <section class="w-full xl:flex-[1.5] min-h-0 grid grid-cols-1 md:grid-cols-2 gap-2.5 relative">
+              <div class="hidden md:block pointer-events-none absolute top-2 bottom-2 left-1/2 -translate-x-1/2 w-0.5 bg-gradient-to-b from-transparent via-indigo-400/60 to-transparent z-10"></div>
+              <div id="console-p1" class="min-h-[260px] xl:min-h-0 h-full">${buildPlayerConsoleHTML('p1')}</div>
+              <div id="console-p2" class="min-h-[260px] xl:min-h-0 h-full">${buildPlayerConsoleHTML('p2')}</div>
+            </section>
+
+            <!-- 勝方彈出視窗插槽 -->
+            <div id="winner-modal-slot"></div>
+          </main>
+        `;
+      }
+
+      // 畫面 3：賽後結算與全班錯題重溫區
+      function renderGameOverHTML() {
+        const p1Spirit = getSpiritById(appState.p1SpiritId);
+        const p2Spirit = getSpiritById(appState.p2SpiritId);
+        const winner = appState.winner;
+
+        const winTitle =
+          winner === 'p1'
+            ? `🎉 玩家一（${p1Spirit.emoji} ${p1Spirit.name}）獲得最終勝利！`
+            : winner === 'p2'
+            ? `🎉 玩家二（${p2Spirit.emoji} ${p2Spirit.name}）獲得最終勝利！`
+            : '🤝 勢均力敵！雙方平手！';
+
+        const reasonText =
+          appState.endReason === 'timeout'
+            ? `⏰ 時間完結（${appState.gameDuration} 秒）！比較雙方剩餘 HP：玩家一 ${formatHP(appState.p1.hp)} HP vs 玩家二 ${formatHP(appState.p2.hp)} HP`
+            : appState.endReason === 'ko'
+            ? '💥 對手 HP 歸零，精彩分出勝負！'
+            : '🏁 雙方已完成全部題目，依剩餘 HP 與總得分結算！';
+
+        const allMistakes = [
+          ...appState.p1.mistakes.map((m) => ({ ...m, who: '玩家一' })),
+          ...appState.p2.mistakes.map((m) => ({ ...m, who: '玩家二' }))
+        ];
+
+        const statCardsHTML = [
+          { key: 'p1', title: '玩家一', sp: p1Spirit, st: appState.p1, color: 'border-cyan-500/50 text-cyan-300' },
+          { key: 'p2', title: '玩家二', sp: p2Spirit, st: appState.p2, color: 'border-rose-500/50 text-rose-300' }
+        ]
+          .map(({ key, title, sp, st, color }) => {
+            const acc = st.answeredCount > 0 ? Math.round((st.correctCount / st.answeredCount) * 100) : 0;
+            const isChamp = winner === key;
+            return `
+              <div class="bg-slate-900/90 border-2 ${isChamp ? 'border-amber-400' : color.split(' ')[0]} rounded-2xl p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-4">
+                  <div class="flex items-center gap-3">
+                    <span class="text-5xl">${sp.emoji}</span>
+                    <div>
+                      <div class="text-xl font-black ${color.split(' ')[1]}">${title} · ${escapeHtml(sp.name)}</div>
+                      <div class="text-xs text-slate-400">${isChamp ? '🏆 本場冠軍' : '🌟 表現優異'}</div>
+                    </div>
+                  </div>
+                  <div class="text-right">
+                    <div class="text-xs text-slate-400">總得分</div>
+                    <div class="text-2xl font-black text-amber-300">${st.score}</div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  <div class="bg-slate-800/80 rounded-xl p-2">
+                    <div class="text-[11px] text-slate-400">剩餘 HP</div>
+                    <div class="text-base font-black text-emerald-300">${formatHP(st.hp)} / ${formatHP(st.maxHp)}</div>
+                  </div>
+                  <div class="bg-slate-800/80 rounded-xl p-2">
+                    <div class="text-[11px] text-slate-400">答對率</div>
+                    <div class="text-base font-black text-cyan-300">${acc}% (${st.correctCount}/${st.answeredCount})</div>
+                  </div>
+                  <div class="bg-slate-800/80 rounded-xl p-2">
+                    <div class="text-[11px] text-slate-400">最高連對</div>
+                    <div class="text-base font-black text-amber-300">${st.maxCombo} 題</div>
+                  </div>
+                  <div class="bg-slate-800/80 rounded-xl p-2">
+                    <div class="text-[11px] text-slate-400">灼燒/毒傷</div>
+                    <div class="text-base font-black text-orange-300">${st.statusDamageDealt} HP</div>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        const mistakesHTML =
+          allMistakes.length === 0
+            ? `<div class="text-center py-6 text-emerald-300 font-bold">🌟 太厲害了！本場對戰完全零錯題，兩位同學均熟練掌握 20 以內的加減法！</div>`
+            : `<div class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
+                ${allMistakes
+                  .map(
+                    (item) => `
+                  <div class="bg-slate-950/70 border border-slate-700 rounded-xl p-3 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">${escapeHtml(item.who)}</span>
+                      <span class="text-rose-300">誤選：${escapeHtml(item.chosen)}</span>
+                    </div>
+                    <div class="text-sm font-bold text-white">${renderMathHTML(item.prompt)}</div>
+                    <div class="text-xs text-emerald-300 font-bold">正確答案：${renderMathHTML(item.correct)}</div>
+                    <div class="text-xs text-slate-300">${escapeHtml(item.explanation)}</div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`;
+
+        return `
+          <main class="flex-1 w-full max-w-6xl mx-auto p-4 sm:p-6 flex flex-col gap-5">
+            <section class="bg-gradient-to-r from-indigo-900/90 via-purple-900/80 to-indigo-900/90 border-2 border-amber-400/60 rounded-3xl p-6 text-center shadow-2xl">
+              ${iconHtml('trophy', 'w-16 h-16 text-amber-400 mx-auto mb-2 animate-bounce')}
+              <h2 class="text-2xl sm:text-4xl font-black text-white mb-2">${escapeHtml(winTitle)}</h2>
+              <p class="text-indigo-200 text-sm sm:text-base font-bold">${escapeHtml(reasonText)}</p>
+              <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button type="button" data-action="start-battle" class="px-7 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-lg shadow-xl hover:brightness-110 active:scale-95 transition flex items-center gap-2 cursor-pointer">
+                  ${iconHtml('rotateCcw', 'w-5 h-5')} 再戰一局
+                </button>
+                <button type="button" data-action="go-lobby" class="px-7 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-500 text-white font-bold text-lg active:scale-95 transition cursor-pointer">
+                  返回大廳換角／調校 HP
+                </button>
+              </div>
+            </section>
+
+            <section class="grid grid-cols-1 md:grid-cols-2 gap-4">${statCardsHTML}</section>
+
+            <section class="bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-5 shadow-xl">
+              <h3 class="text-lg font-black text-indigo-200 flex items-center gap-2 mb-3">
+                ${iconHtml('bookOpen', 'w-5 h-5 text-amber-400')}
+                全班錯題重溫區（重點檢討 20 以內加減法的進位與退位步驟）
+              </h3>
+              ${mistakesHTML}
+            </section>
+          </main>
+        `;
+      }
+
+      // 全畫面主渲染入口
+      function renderApp() {
+        const root = document.getElementById('app');
+        if (!root) return;
+
+        if (appState.screen === 'battle') {
+          root.className = 'w-full bg-slate-950 text-slate-100 flex flex-col overflow-x-hidden min-h-screen xl:h-screen xl:overflow-hidden';
+          root.innerHTML = renderHeaderHTML() + renderBattleHTML();
+          const arenaContainer = document.getElementById('three-arena-container');
+          initThreeArena(
+            arenaContainer,
+            getSpiritById(appState.p1SpiritId),
+            getSpiritById(appState.p2SpiritId)
+          );
+          if (appState.winner) renderWinnerModal();
+        } else {
+          destroyThreeArena();
+          root.className = 'w-full bg-slate-950 text-slate-100 flex flex-col overflow-x-hidden min-h-screen';
+          if (appState.screen === 'lobby') {
+            root.innerHTML = renderHeaderHTML() + renderLobbyHTML();
+          } else {
+            root.innerHTML = renderHeaderHTML() + renderGameOverHTML();
+          }
+        }
+      }
+
+      // ============================================================================
+      // 8. 統一事件委派監聽器（同時支援滑鼠點擊與大型輕觸屏觸控）
+      // ============================================================================
+      function handleGlobalClick(e) {
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+
+        switch (action) {
+          case 'toggle-sound':
+            appState.soundOn = !appState.soundOn;
+            soundFX.enabled = appState.soundOn;
+            if (appState.screen === 'battle') {
+              const headerEl = document.querySelector('#app > header');
+              if (headerEl) headerEl.outerHTML = renderHeaderHTML();
+            } else {
+              renderApp();
+            }
+            break;
+
+          case 'reset-cam':
+            if (threeArenaController) threeArenaController.resetCamera();
+            break;
+
+          case 'go-lobby':
+            clearAllBattleTimers();
+            appState.winner = null;
+            appState.endReason = null;
+            appState.screen = 'lobby';
+            renderApp();
+            break;
+
+          case 'go-gameover':
+            clearAllBattleTimers();
+            appState.screen = 'gameover';
+            renderApp();
+            break;
+
+          case 'select-spirit': {
+            const pKey = btn.getAttribute('data-player');
+            const spId = btn.getAttribute('data-spirit');
+            if (pKey === 'p1') appState.p1SpiritId = spId;
+            if (pKey === 'p2') appState.p2SpiritId = spId;
+            renderApp();
+            break;
+          }
+
+          case 'set-duration':
+            appState.gameDuration = Number(btn.getAttribute('data-val'));
+            renderApp();
+            break;
+
+          case 'set-hp':
+            appState.maxHp = Number(btn.getAttribute('data-val'));
+            renderApp();
+            break;
+
+          case 'set-questions':
+            appState.totalQuestions = Number(btn.getAttribute('data-val'));
+            renderApp();
+            break;
+
+          case 'set-mode':
+            appState.questionMode = btn.getAttribute('data-val');
+            renderApp();
+            break;
+
+          case 'start-battle':
+            startBattle();
+            break;
+
+          case 'select-answer': {
+            const pKey = btn.getAttribute('data-player');
+            const optIdx = Number(btn.getAttribute('data-opt-idx'));
+            handleSelectAnswer(pKey, optIdx);
+            break;
+          }
+
+          case 'toggle-circle': {
+            const pKey = btn.getAttribute('data-player');
+            const idx = Number(btn.getAttribute('data-idx'));
+            handleToggleCircleToken(pKey, idx);
+            break;
+          }
+
+          case 'clear-circle': {
+            const pKey = btn.getAttribute('data-player');
+            handleClearCircleTokens(pKey);
+            break;
+          }
+
+          case 'submit-circle': {
+            const pKey = btn.getAttribute('data-player');
+            handleSubmitCircle(pKey);
+            break;
+          }
+
+          case 'select-element': {
+            const pKey = btn.getAttribute('data-player');
+            const elId = btn.getAttribute('data-element');
+            handleSelectAction(pKey, elId);
+            break;
+          }
+
+          case 'continue-feedback': {
+            const pKey = btn.getAttribute('data-player');
+            handleContinueFeedback(pKey);
+            break;
+          }
+
+          default:
+            break;
+        }
+      }
+
+      window.onload = function () {
+        try {
+          const appEl = document.getElementById('app');
+          appEl.addEventListener('click', handleGlobalClick);
+          renderApp();
+        } catch (err) {
+          console.error('App initialization failed:', err);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
